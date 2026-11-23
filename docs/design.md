@@ -134,14 +134,33 @@ the field formats; existing rows keep their old keys.
   taps and notifications alike. One LLM call per event does extraction and categorization
   together (structured output); at ~300 events/month this costs cents with a small model.
 - The LLM extracts, Go verifies. Output: `kind` (purchase, refund, bill_payment, transfer,
-  declined, other), `amount` as written in the message (a string, e.g. `"93.46"`), `currency`
-  (ISO), `card` (last 4), `date`, `merchant_raw`, `merchant`, `category` (enum built from
-  `categories`), `confidence`. Go checks that the amount, card and raw merchant appear in the
-  message text, that the currency is a 3-letter code, that the date is within a few days of
-  `received_at` (catches DD/MM vs MM/DD), and that the category exists. Go converts the amount
-  string to cents (never via float); time of day comes from `received_at`. A failed check or low
+  declined, other), `direction` (inflow, outflow; added 2026-11-15, since `kind` alone can't
+  tell a PayNow sent from one received), `amount` as written in the message (a string, e.g.
+  `"93.46"`), `currency` (ISO), `card` (last 4), `date`, `merchant_raw`, `merchant`, `category`
+  (enum built from `categories`), `confidence`. Missing fields come back as `null` (strict
+  structured output requires every field). Go checks that the amount, card and raw merchant
+  appear in the message text, that the currency is a 3-letter code, that `direction` agrees with
+  `kind` (purchase is outflow, refund is inflow), and that the category exists. Go converts the
+  amount string to cents (never via float). A failed check or low
   confidence still writes the transaction, as `needs_review` with the reason in `notes`. Kinds
   that are not money movements (declined, other) mark the event `discarded`.
+  - Validation rules (Decided 2026-11-21), in `internal/enrich/validate.go`, a pure function
+    with no DB or I/O:
+    - `occurred_at` is `received_at` (Changed 2026-11-22). The extracted `date` is not used
+      or checked for now: most alerts arrive within seconds of the payment. A 3-day date
+      window (to use the message's date for late-posted alerts and catch DD/MM swaps) was
+      planned and dropped as unnecessary. Revisit if late postings land purchases in the
+      wrong month.
+    - An empty or unparseable amount on a money-moving kind is stored as 0 cents, like the
+      Wallet zero-amount case. Thousands commas (`"1,234.50"`) are accepted and stripped.
+    - "Appears in the message" is checked against the payload's decoded string values, not the
+      raw JSON text (escaping would break the match), as a plain substring match. A boundary
+      check (so `"3.46"` would not match inside `93.46`) was written and dropped as unnecessary
+      for now (2026-11-22); add it back if evals show truncated amounts or cards passing.
+    - Confidence below a named threshold (0.7 until evals set it) goes to review.
+    - Every `transfer` goes to review for now (payments to or from a person, section 4).
+    - Values the table's CHECKs would reject are replaced (invalid currency with `SGD`,
+      out-of-range confidence with NULL) and noted, so the insert never fails.
 - `merchant_aliases` overrides the LLM's merchant and category afterwards, so a user correction
   always wins. It no longer saves LLM calls (extraction needs the call anyway).
 - Extraction accuracy (section 7) is the main eval and decides the model.
@@ -157,7 +176,12 @@ the field formats; existing rows keep their old keys.
 - Low confidence goes to review.
 - LLM access is provider-neutral (Decided 2026-11-14). `internal/llm` defines an `Extractor`
   interface with kinji's own `Input` and `Extraction` types, plus the shared prompt and the output
-  JSON schema (generated from `Extraction`); no SDK type leaves an adapter package. First adapter:
+  JSON schema; no SDK type leaves an adapter package. The schema is hand-written in Go
+  (Decided 2026-11-15), not reflected from `Extraction`: the category enum comes from the
+  database at run time, so a reflected schema could not include it anyway, and strict mode's rules
+  (every field required, `additionalProperties: false`, `null` for missing fields) are easier to
+  see in a small map. A test checks that the schema's properties match `Extraction`'s json tags,
+  so the two cannot drift. First adapter:
   `internal/llm/openaicompat` (official OpenAI Go SDK, `openai-go`) against any OpenAI-compatible
   Chat Completions endpoint: Anthropic's compatibility layer now, and OpenAI, Gemini, OpenRouter,
   DeepSeek or a self-hosted model (Ollama, vLLM) by changing config. A fake adapter for tests.
@@ -393,13 +417,27 @@ bot receives `/start <code>` and stores telegram user id ↔ `users.id`. Unlinke
   Apple Pay? What does the text look like?
 - Can the iOS 27 notification trigger target the Wallet app on this phone?
 - Time window for cross-source matching, given Wallet records can arrive hours late.
-- LLM provider and model for enrich. Proposed 2026-11-14: Anthropic direct, Claude Haiku 5.5 at
-  low effort with structured output (category enum built from `categories`), since it is short
-  classification at ~300 events/month (cents per month) and `merchant_aliases` skips repeat
-  merchants; Claude Sonnet 5.5 for the Telegram bot's tool use. Confirm with an eval on 30-50
-  labelled real events, comparing shortlisted models (possibly OpenAI or Gemini paid tiers, or
-  Bedrock, which would replace the API key with IAM and fall under the AWS budget alert). Pick the
-  cheapest model that clears the accuracy bar; fix category descriptions before upsizing.
+- LLM provider and model for enrich. Proposed 2026-11-14: Anthropic direct, Claude Haiku 5.5 with
+  structured output (category enum built from `categories`), since it is short extraction at
+  ~300 events/month (cents per month); Claude Sonnet 5.5 for the Telegram bot's tool use. Effort
+  can't be set through the OpenAI compatibility layer, so Haiku runs at its default. Confirm with
+  an eval on 30-50 labelled real events, comparing shortlisted models (possibly OpenAI or Gemini
+  paid tiers, or Bedrock, which would replace the API key with IAM and fall under the AWS budget
+  alert). Pick the cheapest model that clears the accuracy bar; fix category descriptions before
+  upsizing.
+  - Stay with Anthropic as the first target (Proposed 2026-11-17): the key, prepaid cap and
+    auto-reload-off setup already exist, and any small model is cheap enough at this volume that
+    accuracy on real messages (only known after evals) is what decides. Flexibility comes from
+    the `Extractor` interface and env config, not the starting provider, so switching later costs
+    the same. Risk: Anthropic describes its compatibility layer as not production-ready; if it
+    breaks, add a native adapter or point the config at another provider.
+  - Second provider is an eval candidate, not a decision: run the same labelled events through
+    one other OpenAI-compatible endpoint (e.g. OpenAI's own API, the reference implementation
+    `openai-go` targets). This also proves the swap works. Each new provider is another company
+    that receives bank SMS text, plus a new key and spend cap.
+  - Not now: OpenRouter (one key for many models, handy for broad evals, but a middleman that sees
+    financial messages, plus a markup); self-hosted Ollama or vLLM (keeps data local, but needs
+    always-on or GPU compute, which costs money at rest; not worth it at this volume).
 - TS DB library (Drizzle vs Kysely).
 - Confirm Better Auth when the web app starts (Proposed; see Web app in section 3).
 - Whether to add a custom domain for ingest later (Function URLs need CloudFront for that).
