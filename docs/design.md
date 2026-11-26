@@ -128,6 +128,24 @@ the field formats; existing rows keep their old keys.
 
 - Batch processing with `ReportBatchItemFailures`, so one bad message does not retry the batch.
 - Timeout around 60 s to allow for the LLM call.
+- Handler rules (Decided 2026-11-23), in `internal/enrich/handler.go`:
+  - Batch size 5, records processed one at a time. Deadline guard: before each record, if
+    less than 10 s of the invocation is left, that record and the rest are reported as batch
+    failures unprocessed and come back after the visibility timeout. A record started with
+    10-20 s left can still hit the Lambda timeout mid-call (the LLM client allows 20 s); the
+    whole batch is then redelivered, which is safe because finished events are skipped
+    before the LLM call.
+  - The handler never returns a top-level error (that would retry the whole batch). A body
+    that isn't an event message, or an event ID that doesn't exist, is acknowledged and
+    logged, not retried: redelivery can't fix it.
+  - An event already `done` or `discarded` is acknowledged without calling the LLM.
+  - Merchant aliases: a `user` alias replaces merchant and category and clears the category
+    and transfer problems; an `llm` alias replaces them but clears nothing. A new alias is
+    remembered only when there was none, merchant_raw, merchant and category are all set,
+    and validation found no problems. `raw_name` is normalized by trimming, collapsing
+    whitespace and uppercasing.
+  - Logs carry the event ID, source, outcome, problem count and attempts, never the payload
+    or extracted values.
 - Per event (Decided 2026-11-14): load the raw payload, have the LLM extract the fields, check
   them in Go, apply `merchant_aliases`, then write the transaction. No hand-written parser per
   source or bank: message formats change and new banks appear, and one path handles SMS, Wallet
