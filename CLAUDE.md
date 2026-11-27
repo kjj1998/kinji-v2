@@ -57,7 +57,7 @@ terraform -chdir=infra/bootstrap apply
 Needs `infra/bootstrap/terraform.tfvars` (gitignored) with `alert_email`. Backend blocks only
 take literals, so the bucket name is hardcoded in `versions.tf`.
 
-**`/infra/main`** (app infrastructure: SSM parameters, the ingest Lambda, the enrich SQS queue and DLQ; state key
+**`/infra/main`** (app infrastructure: SSM parameters, the ingest and enrich Lambdas, the enrich SQS queue and DLQ; state key
 `main/terraform.tfstate`):
 
 ```sh
@@ -77,6 +77,7 @@ reads the decrypted value into state).
 go vet ./... && go test ./...
 sqlc generate                    # after changing db/migrations or internal/db/queries
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/ingest/bootstrap ./cmd/ingest
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/enrich/bootstrap ./cmd/enrich
 ```
 
 Each Lambda builds to its own folder, `lambdas/build/<name>/bootstrap` (swap `ingest` for the
@@ -87,8 +88,13 @@ shared output path would let one Lambda's build overwrite another's and deploy t
 Deploy a Lambda: build its binary (above), then `terraform -chdir=infra/main plan` and `apply`.
 Terraform zips `lambdas/build/<name>/bootstrap` into `infra/main/build/<name>.zip` (gitignored) and
 redeploys when its hash changes, so a stale binary deploys stale code. Any change under `internal/`
-that the Lambda imports changes its hash, even if behaviour is the same. Logs:
-`aws logs tail /aws/lambda/kinji-v2-<name> --since 15m`.
+that the Lambda imports changes its hash, even if behaviour is the same. `plan` zips every Lambda in
+`infra/main`, so build all of them first: a missing binary fails the plan, and an old one redeploys
+old code. Logs: `aws logs tail /aws/lambda/kinji-v2-<name> --since 15m`.
+
+The enrich trigger starts polling as soon as it exists or is re-enabled, so anything already on the
+queue is processed (real LLM calls). Check the queue and DLQ depth before an apply that touches it:
+`aws sqs get-queue-attributes --queue-url <url> --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible`.
 
 **`/db`** (goose; run from the repo root over Neon's **direct** connection string as the owner
 role, not a component role):
