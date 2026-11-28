@@ -18,7 +18,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/ingest"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/queue"
 )
+
+// The SQS sender must keep satisfying ingest's Queue interface. The check lives here, where
+// the implementation is chosen, not in internal/queue: that keeps internal/queue free of
+// imports from the Lambdas that use it.
+var _ ingest.Queue = (*queue.SqsQueue)(nil)
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -48,7 +54,7 @@ func setup(ctx context.Context, logger *slog.Logger) (*ingest.Handler, error) {
 		return nil, errors.New("ENRICH_QUEUE_URL is not set")
 	}
 
-	enrichQueue := &sqsQueue{client: sqs.NewFromConfig(cfg), url: queueURL}
+	enrichQueue := &queue.SqsQueue{Client: sqs.NewFromConfig(cfg), Url: queueURL}
 
 	dbURL, err := loadDatabaseURL(ctx, cfg)
 	if err != nil {
@@ -94,7 +100,9 @@ func loadDatabaseURL(ctx context.Context, cfg aws.Config) (string, error) {
 func newPool(ctx context.Context, dbURL string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dbURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse config: %w", err)
+		// Not wrapped: pgx's parse error quotes the connection string (password masked, but
+		// user, host and database still visible), and this error is logged.
+		return nil, errors.New("parse database url: invalid")
 	}
 	cfg.MaxConns = 2
 

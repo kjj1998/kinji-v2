@@ -57,7 +57,7 @@ terraform -chdir=infra/bootstrap apply
 Needs `infra/bootstrap/terraform.tfvars` (gitignored) with `alert_email`. Backend blocks only
 take literals, so the bucket name is hardcoded in `versions.tf`.
 
-**`/infra/main`** (app infrastructure: SSM parameters, the ingest and enrich Lambdas, the enrich SQS queue and DLQ; state key
+**`/infra/main`** (app infrastructure: SSM parameters, the ingest, enrich and sweeper Lambdas, the sweeper's schedule, the enrich SQS queue and DLQ; state key
 `main/terraform.tfstate`):
 
 ```sh
@@ -78,6 +78,7 @@ go vet ./... && go test ./...
 sqlc generate                    # after changing db/migrations or internal/db/queries
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/ingest/bootstrap ./cmd/ingest
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/enrich/bootstrap ./cmd/enrich
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/sweeper/bootstrap ./cmd/sweeper
 ```
 
 Each Lambda builds to its own folder, `lambdas/build/<name>/bootstrap` (swap `ingest` for the

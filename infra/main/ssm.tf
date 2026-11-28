@@ -29,3 +29,11 @@ resource "aws_ssm_parameter" "enrich_db_url" {
   value_wo         = "placeholder"
   value_wo_version = "1"
 }
+
+resource "aws_ssm_parameter" "sweeper_db_url" {
+  name             = "/kinji-v2/sweeper/database-url"
+  description      = "The database connection url for the sweeper role"
+  type             = "SecureString"
+  value_wo         = "placeholder"
+  value_wo_version = "1"
+}

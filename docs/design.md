@@ -225,9 +225,23 @@ the field formats; existing rows keep their old keys.
 
 ### Sweeper Lambda
 
-EventBridge Scheduler, every few minutes. Re-queues `capture_events` still `pending` after a
-threshold. A lightweight outbox pattern: covers the gap when ingest wrote the event but
-the SQS send failed.
+EventBridge Scheduler. Re-queues `capture_events` still `pending` after a threshold. A
+lightweight outbox pattern: covers the gap when ingest wrote the event but the SQS send failed.
+
+- Hourly (Changed 2026-11-28; was "every few minutes"). Each run wakes Neon, which then stays
+  up about 5 minutes before scaling to zero. Every 5 minutes would keep compute on all month
+  (about 180 CU-hours at 0.25 CU, over the free plan's 100); hourly costs about 15. A failed
+  send is rare, so waiting up to an hour for it is acceptable.
+- `pending` only (Decided 2026-11-28). An event in `processing` or `failed` already had a
+  message: SQS retries it up to 5 times, then the DLQ holds it. Re-queuing those too would
+  retry forever, and with a lasting cause (no API credits, provider down) each sweep would pay
+  for more failing LLM calls. Recovery from the DLQ is by hand: fix the cause, then a DLQ
+  redrive in the SQS console.
+- Cutoff 5 minutes, at most 100 events per run, oldest first. The cutoff comes from Go, not
+  `now()` in SQL, so tests can check it. Sending an event whose message is still queued is
+  harmless: enrich's status check, row lock and `ON CONFLICT` make the second delivery a no-op.
+- Read-only: role `sweeper` has SELECT on `capture_events (id, status, received_at)` and
+  nothing else (no payload, no writes). Enrich owns every status change.
 
 ### Postgres (Neon free plan) (Proposed)
 
@@ -363,7 +377,7 @@ After step 10: pay normally for about a week and inspect real rows before writin
 | 13 | `transactions`, `transaction_sources`, `merchant_aliases`; enrich role | 4 | **Done 2026-11-14.** `00005_transactions.sql` adds `categories` (seeded), `transactions`, `transaction_sources` and `merchant_aliases` (see section 4 for the category, type and categorize-by-purpose decisions). `transaction_sources.capture_event_id` is the primary key, so an event links once and enrich's `ON CONFLICT (capture_event_id) DO NOTHING` makes redelivery harmless. `merchant_aliases` PK `(user_id, raw_name)` is the upsert target; `raw_name` is normalized in Go; a `user` row is never overwritten by an `llm` one. `00006_enrich_role.sql`: `enrich` NOLOGIN, SELECT on `capture_events` with UPDATE only on `status`, `attempts`, `last_error`, `processed_at` (raw payloads can't be changed), SELECT on `categories`, SELECT/INSERT/UPDATE on `transactions` and `merchant_aliases`, SELECT/INSERT on `transaction_sources`, no DELETE. Login, password and its SSM parameter wait for step 15 |
 | 14 | LLM API key in SSM | 1 | **Done 2026-11-14** (`infra/main/ssm.tf`). `/kinji-v2/enrich/llm-api-key` (provider-neutral name; currently an Anthropic key) and `/kinji-v2/enrich/database-url` (placeholder until step 15 enables `enrich` login), both `SecureString` with write-only `value_wo`. Direct provider rather than Bedrock for now. Key named `kinji-v2-enrich`, pasted straight into the SSM console. Cost cap: prepaid API credits with auto-reload off (per-workspace spend limits are not generally available in the Anthropic Console); when credits run out, enrich fails, messages go to the DLQ and events stay in Postgres for redrive. Enrich's IAM read access to `/kinji-v2/enrich/*` comes with step 15 |
 | 15 | Enrich Lambda with SQS trigger | 11, 13, 14 | **Done 2026-11-27** (`internal/llm`, `internal/enrich`, `cmd/enrich`, `infra/main/lambda_enrich.tf`). Logic is tested without AWS: `openaicompat` against an `httptest` server, `Validate` as a pure function, and the handler against an in-memory store and a fake extractor (rollback, redelivery, partial batches, deadline guard, aliases, and a check that logs never contain message content). `cmd/enrich` builds the handler once per cold start: both secrets from SSM (fails init if either is unset or still `placeholder`), a 2-connection pool with a ping, the LLM client with SDK retries off (SQS retries instead), and `InTx` via `pgx.BeginFunc`. `enrich` role given a login; its pooled URL is in SSM. Function `kinji-v2-enrich`: arm64, 60 s timeout, 128 MB, no reserved concurrency, 14-day logs. Role can write its logs, read the two enrich parameters, and receive/delete on the enrich queue only. Event source mapping: batch 5, `ReportBatchItemFailures`, `maximum_concurrency = 2` (at most 4 Neon connections and 2 LLM calls in flight). Verified on deploy: the 3 events already queued from step 12 testing were processed, 2 provisional and 1 needs_review, each on its first attempt; rows checked by hand in Postgres; queue and DLQ empty. Cold start 0.3-1.3 s, 2-3 s per record, 48 MB peak |
-| 16 | Sweeper Lambda + EventBridge Scheduler | 11, 13 | |
+| 16 | Sweeper Lambda + EventBridge Scheduler | 11, 13 | **Done 2026-11-28** (migration `00007_sweeper_role.sql`, query `ListStalePendingEvents`, `internal/sweeper`, `cmd/sweeper`, `infra/main/lambda_sweeper.tf`). The SQS sender moved from `cmd/ingest` to `internal/queue` so ingest and the sweeper share it. Handler: one query (pending, older than 5 min, oldest first, at most 100), then one send per ID; a failed send is logged and the loop continues; a deadline guard (3 s margin) stops sending before the timeout. One `sweep done` summary line per run (found, sent, failed, skipped, more), and an error return when anything failed or was skipped, so the run counts in the Errors metric. Tested with a fake store and queue: query params, empty run, send failure, query failure, deadline guard (including mid-loop), and the summary line. `cmd/sweeper`: database URL from SSM (fails init if unset or still `placeholder`), 1-connection pool with a ping. Role `sweeper` given a login; its pooled URL is in SSM. Function `kinji-v2-sweeper`: arm64, 60 s timeout, 128 MB, reserved concurrency 1, 14-day logs, async retries off (`maximum_retry_attempts = 0`). Role can write its logs, read its one parameter, and `sqs:SendMessage` on the enrich queue only. Schedule `rate(1 hour)`, no flexible window, Scheduler retries off; Scheduler has its own role (trusts `scheduler.amazonaws.com` for this account only) that can invoke only this function. Verified on deploy: the first scheduled run failed at init on the placeholder (as designed); after the URL was set, the next run found and sent 13 stale pending events, enrich wrote all 13, and the run after found 0. Queue and DLQ empty. Cold start about 1.2 s (mostly the Neon connection), runs 20-230 ms, 39 MB peak |
 | 17 | GitHub Actions: test, build, Terraform, migrations, via GitHub OIDC | after 9 | |
 
 The notification trigger can be added any time after milestone 1: a second Shortcuts automation
