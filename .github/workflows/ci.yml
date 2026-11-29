@@ -1,9 +1,8 @@
 # CI/CD for the Lambdas and infra/main. See docs/design.md, section 3 (CI/CD).
 #
-# Stage 1 (this scaffold): the `test` job only. It needs no AWS access.
-# Stage 2 adds a `plan` job (needs: test) and stage 3 an `apply` job (needs: plan) to THIS file,
-# so a failing test blocks the deploy. Don't split them into separate workflows: jobs in one
-# workflow can depend on each other with `needs`, separate workflows can't (cleanly).
+# Jobs: `test` (no AWS access), then `plan` (read-only AWS role), then, in stage 3, `apply`
+# (deploy role, after approval). All in THIS file so a failing test blocks the deploy: jobs in
+# one workflow can depend on each other with `needs`, separate workflows can't (cleanly).
 
 name: ci
 
@@ -66,3 +65,84 @@ jobs:
         run: |
           terraform -chdir=infra/bootstrap init -backend=false
           terraform -chdir=infra/bootstrap validate
+
+  plan:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      id-token: write
+
+    concurrency:
+      group: terraform-main
+      cancel-in-progress: false
+
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+
+      - name: cache go modules and build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('lambdas/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
+      - name: build lambdas
+        working-directory: lambdas
+        env:
+          GOOS: linux
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: |
+          for name in ingest enrich sweeper; do
+            go build -trimpath -tags lambda.norpc -o "build/$name/bootstrap" "./cmd/$name"
+          done
+
+      - name: aws credentials (plan role)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::271407076537:role/kinji-v2-ci-plan
+          role-session-name: kinji-v2-ci-plan-${{ github.run_id }}
+          aws-region: ap-southeast-1
+
+      - name: terraform init
+        run: terraform -chdir=infra/main init -input=false
+
+      # -detailed-exitcode: 0 = no changes, 1 = error, 2 = changes. The default shell stops on
+      # any non-zero exit, so it's turned off around the plan to tell 1 from 2.
+      # -lock-timeout: wait for a lock held by a local plan instead of failing at once.
+      - name: terraform plan
+        id: plan
+        run: |
+          set +e
+          terraform -chdir=infra/main plan -input=false -lock-timeout=5m -detailed-exitcode -out=tfplan
+          code=$?
+          set -e
+          if [ "$code" -eq 1 ]; then exit 1; fi
+          if [ "$code" -eq 2 ]; then changes=true; else changes=false; fi
+          echo "changes=$changes" >> "$GITHUB_OUTPUT"
+          # The summary line on the run's page, so the result is visible without opening the log.
+          terraform -chdir=infra/main show -no-color tfplan | grep -E '^(Plan:|No changes)' >> "$GITHUB_STEP_SUMMARY" || true
+
+      # What stage 3's apply needs: the saved plan, and the zips it points at (apply checks
+      # their hashes against the plan). Public on a public repo: no secret values (value_wo),
+      # but it shows the account ID, ARNs and policies, as the log does. Kept 1 day.
+      - name: upload plan
+        if: steps.plan.outputs.changes == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tfplan
+          path: |
+            infra/main/tfplan
+            infra/main/build/*.zip
+          retention-days: 1
+          if-no-files-found: error

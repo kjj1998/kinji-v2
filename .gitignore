@@ -49,3 +49,5 @@ terraform.rc
 
 lambdas/build/
 infra/main/build/
+# Saved terraform plans (the CI plan job writes infra/main/tfplan)
+tfplan

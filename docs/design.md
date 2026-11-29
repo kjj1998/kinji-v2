@@ -289,6 +289,14 @@ check blocks the deploy, so broken code never reaches AWS, but `main` can be bri
   `infra/bootstrap`, so the pipeline can't change its own permissions. The plan role is
   read-only plus the state bucket; the deploy role's trust is limited to
   `repo:kjj1998/kinji-v2:environment:production`, so only the gated job can assume it.
+- Both CI roles can read the secret SSM parameters (Accepted 2026-11-29). Refreshing an
+  `aws_ssm_parameter` calls `GetParameter` with decryption even with `value_wo`, so whoever
+  plans `infra/main` must be able to decrypt. Rejected: `-refresh=false` (no drift detection);
+  moving the parameters to a hand-applied stack (importing a parameter stores its decrypted
+  value in state, unlike creating it with `value_wo`); unmanaging them (Terraform would no
+  longer create or track them). Mitigations: every action pinned to a commit SHA, the roles
+  trusted only from `main` (plan) and the `production` environment (apply), `ssm:GetParameter`
+  limited to the five `/kinji-v2/*` parameters, and the state itself holds no secret values.
 - Public repo: Actions minutes, environments and required reviewers are free. The job logs and
   the plan artifact are public. They show the account ID, ARNs, resource names, policies and
   SSM parameter names, but no secret values (`value_wo` keeps them out of state and plans).
