@@ -1,0 +1,68 @@
+# CI/CD for the Lambdas and infra/main. See docs/design.md, section 3 (CI/CD).
+#
+# Stage 1 (this scaffold): the `test` job only. It needs no AWS access.
+# Stage 2 adds a `plan` job (needs: test) and stage 3 an `apply` job (needs: plan) to THIS file,
+# so a failing test blocks the deploy. Don't split them into separate workflows: jobs in one
+# workflow can depend on each other with `needs`, separate workflows can't (cleanly).
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lambdas/**"
+      - "infra/main/**"
+      - "infra/bootstrap/**"
+      - "db/**"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+
+      # Go's module downloads and build cache. Keyed on go.sum, like actions/setup-go: a new
+      # cache is saved only when dependencies change. Code-only changes reuse the last cache
+      # (still correct, just recompiling what changed since it was saved).
+      - name: cache go modules and build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('lambdas/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
+      - name: go vet
+        working-directory: lambdas
+        run: go vet ./...
+
+      - name: go test
+        working-directory: lambdas
+        run: go test ./...
+
+      - name: sqlc diff
+        working-directory: lambdas
+        run: sqlc diff
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive infra
+
+      - name: terraform validate (main)
+        run: |
+          terraform -chdir=infra/main init -backend=false
+          terraform -chdir=infra/main validate
+
+      - name: terraform validate (bootstrap)
+        run: |
+          terraform -chdir=infra/bootstrap init -backend=false
+          terraform -chdir=infra/bootstrap validate

@@ -270,6 +270,35 @@ lightweight outbox pattern: covers the gap when ingest wrote the event but the S
 - Installable as a PWA (home-screen web apps on iOS support push notifications, for later
   "what was this for?" prompts).
 
+### CI/CD (GitHub Actions) (Decided 2026-11-29)
+
+One workflow, `.github/workflows/ci.yml`, triggered by a push to `main` that touches
+`lambdas/`, `infra/main/`, `db/` or the workflow itself. There are no pull requests: all work is
+pushed straight to `main`, so the push is the trigger and CI runs after the code lands. A failing
+check blocks the deploy, so broken code never reaches AWS, but `main` can be briefly broken.
+
+- `test` (no AWS access): `go vet`, `go test`, `sqlc diff` (generated code matches the queries),
+  `terraform fmt -check`, `terraform validate` on each stack. Tool versions come from `mise.toml`.
+- `plan` (needs `test`): builds the three binaries, `terraform plan -out` with a read-only role.
+  The plan is printed in the job log and passed to `apply` as an artifact.
+- `apply` (needs `plan`): runs in the `production` environment, which requires my approval.
+  I read the plan in the `plan` job's log, approve, and exactly that saved plan is applied with
+  the deploy role. Same as deploying from the laptop (build, plan, read, apply), and keeps the
+  rule that no unreviewed plan is applied. A `concurrency` group allows one deploy at a time.
+- AWS access through GitHub OIDC, no long-lived keys. The OIDC provider and both roles live in
+  `infra/bootstrap`, so the pipeline can't change its own permissions. The plan role is
+  read-only plus the state bucket; the deploy role's trust is limited to
+  `repo:kjj1998/kinji-v2:environment:production`, so only the gated job can assume it.
+- Public repo: Actions minutes, environments and required reviewers are free. The job logs and
+  the plan artifact are public. They show the account ID, ARNs, resource names, policies and
+  SSM parameter names, but no secret values (`value_wo` keeps them out of state and plans).
+  The artifact is kept 1 day. Never use `pull_request_target`.
+- Migrations stay manual for now: running them in CI would mean giving GitHub the Neon owner
+  password for a step that runs every few weeks. Revisit with the owner URL in SSM, readable
+  only by the deploy role.
+- Built in stages: `test` first, then the OIDC provider, plan role and `plan` job, then the
+  deploy role, environment and `apply` job.
+
 ## 4. Data model (draft)
 
 Milestone 1 needs only `users`, `api_tokens`, and `capture_events`.
@@ -347,6 +376,7 @@ incomplete or confidence is low.
 | Better Auth for web app auth | Proposed | Username/password now, Google/GitHub/Microsoft later without schema changes; schema stays in goose migrations rather than its CLI |
 | goose for migrations | Decided | Go-native, so migrations can be embedded in a Go binary for CI; sqlc reads goose's annotated SQL files and ignores the Down sections. dbmate was the alternative |
 | LLM extracts fields, Go verifies; provider-neutral `Extractor` interface, first adapter OpenAI-compatible | Decided 2026-11-14 | No parser per message format or bank; Go checks that amount, card and merchant appear in the text, so an invented number can't reach a transaction. One interface lets models and providers be swapped by config and compared in evals |
+| CI/CD: push to `main` runs test, plan, then apply after my approval | Decided 2026-11-29 | No PRs (solo, one branch), so the approval gate on the `production` environment is the review step: what is applied is exactly the plan that was read. Free on a public repo. Merge-triggered applies and auto-apply were rejected because the applied plan would be one nobody read |
 | Two milestones: raw capture first, enrichment second | Proposed | Proves the riskiest parts (payload, auth, Lambda to Neon) and collects real payloads before writing parsers |
 
 ## 6. Milestones and setup dependencies
@@ -378,7 +408,7 @@ After step 10: pay normally for about a week and inspect real rows before writin
 | 14 | LLM API key in SSM | 1 | **Done 2026-11-14** (`infra/main/ssm.tf`). `/kinji-v2/enrich/llm-api-key` (provider-neutral name; currently an Anthropic key) and `/kinji-v2/enrich/database-url` (placeholder until step 15 enables `enrich` login), both `SecureString` with write-only `value_wo`. Direct provider rather than Bedrock for now. Key named `kinji-v2-enrich`, pasted straight into the SSM console. Cost cap: prepaid API credits with auto-reload off (per-workspace spend limits are not generally available in the Anthropic Console); when credits run out, enrich fails, messages go to the DLQ and events stay in Postgres for redrive. Enrich's IAM read access to `/kinji-v2/enrich/*` comes with step 15 |
 | 15 | Enrich Lambda with SQS trigger | 11, 13, 14 | **Done 2026-11-27** (`internal/llm`, `internal/enrich`, `cmd/enrich`, `infra/main/lambda_enrich.tf`). Logic is tested without AWS: `openaicompat` against an `httptest` server, `Validate` as a pure function, and the handler against an in-memory store and a fake extractor (rollback, redelivery, partial batches, deadline guard, aliases, and a check that logs never contain message content). `cmd/enrich` builds the handler once per cold start: both secrets from SSM (fails init if either is unset or still `placeholder`), a 2-connection pool with a ping, the LLM client with SDK retries off (SQS retries instead), and `InTx` via `pgx.BeginFunc`. `enrich` role given a login; its pooled URL is in SSM. Function `kinji-v2-enrich`: arm64, 60 s timeout, 128 MB, no reserved concurrency, 14-day logs. Role can write its logs, read the two enrich parameters, and receive/delete on the enrich queue only. Event source mapping: batch 5, `ReportBatchItemFailures`, `maximum_concurrency = 2` (at most 4 Neon connections and 2 LLM calls in flight). Verified on deploy: the 3 events already queued from step 12 testing were processed, 2 provisional and 1 needs_review, each on its first attempt; rows checked by hand in Postgres; queue and DLQ empty. Cold start 0.3-1.3 s, 2-3 s per record, 48 MB peak |
 | 16 | Sweeper Lambda + EventBridge Scheduler | 11, 13 | **Done 2026-11-28** (migration `00007_sweeper_role.sql`, query `ListStalePendingEvents`, `internal/sweeper`, `cmd/sweeper`, `infra/main/lambda_sweeper.tf`). The SQS sender moved from `cmd/ingest` to `internal/queue` so ingest and the sweeper share it. Handler: one query (pending, older than 5 min, oldest first, at most 100), then one send per ID; a failed send is logged and the loop continues; a deadline guard (3 s margin) stops sending before the timeout. One `sweep done` summary line per run (found, sent, failed, skipped, more), and an error return when anything failed or was skipped, so the run counts in the Errors metric. Tested with a fake store and queue: query params, empty run, send failure, query failure, deadline guard (including mid-loop), and the summary line. `cmd/sweeper`: database URL from SSM (fails init if unset or still `placeholder`), 1-connection pool with a ping. Role `sweeper` given a login; its pooled URL is in SSM. Function `kinji-v2-sweeper`: arm64, 60 s timeout, 128 MB, reserved concurrency 1, 14-day logs, async retries off (`maximum_retry_attempts = 0`). Role can write its logs, read its one parameter, and `sqs:SendMessage` on the enrich queue only. Schedule `rate(1 hour)`, no flexible window, Scheduler retries off; Scheduler has its own role (trusts `scheduler.amazonaws.com` for this account only) that can invoke only this function. Verified on deploy: the first scheduled run failed at init on the placeholder (as designed); after the URL was set, the next run found and sent 13 stale pending events, enrich wrote all 13, and the run after found 0. Queue and DLQ empty. Cold start about 1.2 s (mostly the Neon connection), runs 20-230 ms, 39 MB peak |
-| 17 | GitHub Actions: test, build, Terraform, migrations, via GitHub OIDC | after 9 | |
+| 17 | GitHub Actions: test, build, Terraform, migrations, via GitHub OIDC | after 9 | In progress. Design in section 3 (CI/CD): one workflow, test then plan then approved apply; migrations stay manual for now |
 
 The notification trigger can be added any time after milestone 1: a second Shortcuts automation
 on iOS 27 plus a `source` field in ingest. The enrich step then needs to parse notification text.
