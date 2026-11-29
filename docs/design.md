@@ -288,7 +288,9 @@ check blocks the deploy, so broken code never reaches AWS, but `main` can be bri
 - AWS access through GitHub OIDC, no long-lived keys. The OIDC provider and both roles live in
   `infra/bootstrap`, so the pipeline can't change its own permissions. The plan role is
   read-only plus the state bucket; the deploy role's trust is limited to
-  `repo:kjj1998/kinji-v2:environment:production`, so only the gated job can assume it.
+  `repo:kjj1998@51501425/kinji-v2@1435721189:environment:production` (GitHub's immutable
+  subject format: owner and repo IDs, so a recreated repo with the same name doesn't match), so
+  only the gated job can assume it.
 - Both CI roles can read the secret SSM parameters (Accepted 2026-11-29). Refreshing an
   `aws_ssm_parameter` calls `GetParameter` with decryption even with `value_wo`, so whoever
   plans `infra/main` must be able to decrypt. Rejected: `-refresh=false` (no drift detection);

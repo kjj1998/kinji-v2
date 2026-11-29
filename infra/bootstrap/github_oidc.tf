@@ -13,7 +13,12 @@
 # Stage 3 adds the deploy role here, trusted only from the `production` environment.
 
 locals {
-  github_repo = "kjj1998/kinji-v2"
+  # The repo as it appears in the token's sub claim. This repo uses GitHub's immutable subject
+  # format, "<owner>@<owner id>/<repo>@<repo id>", not just "<owner>/<repo>". The IDs never change,
+  # so if the repo were renamed or deleted and someone created a new one with the same name, its
+  # tokens still wouldn't match. Check the current form with:
+  #   curl -s https://api.github.com/repos/kjj1998/kinji-v2/actions/oidc/customization/sub
+  github_repo = "kjj1998@51501425/kinji-v2@1435721189"
 
   # The issuer host, without https://. Condition keys are "<host>:aud" and "<host>:sub".
   github_oidc_host = "token.actions.githubusercontent.com"
