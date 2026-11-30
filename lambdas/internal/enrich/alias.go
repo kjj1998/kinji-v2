@@ -12,7 +12,9 @@ import (
 )
 
 // Problems a user alias answers: the user already said what this payee is.
-var aliasClears = []string{"no category", "unknown category", "transfer to or from a person"}
+// The `llm` alias path doesn't change: an llm alias clears nothing (see applyAlias).
+// Keep `confidence` on the transaction as the model reported it; only the problem goes.
+var aliasClears = []string{"no category", "unknown category", "transfer to or from a person", lowConfidence}
 
 // normalizeRawName is the merchant_aliases key for a raw merchant name: trimmed, runs of
 // whitespace collapsed to one space, uppercased. "shopee  sg mp " and "SHOPEE SG MP" share

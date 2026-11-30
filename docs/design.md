@@ -18,36 +18,62 @@ and their quality should be measurable (see section 7).
 
 ## 2. Architecture
 
-```
-iPhone (Shortcuts)
-  Wallet trigger (in-store taps)
-  Notification trigger (iOS 27: Wallet app, bank apps)
-        |
-        |  HTTPS POST, Authorization: Bearer <ingest token>
-        v
-Ingest Lambda (Go, Function URL) ---- insert raw event ----> Postgres (Neon)
-        |                                                     ^      ^
-        |  send {event_id}                                    |      |
-        v                                                     |      |
-SQS queue ---- after ~5 failed receives ----> dead-letter queue      |
-        |                                                     |      |
-        v                                                     |      |
-Enrich Lambda (Go) ---- LLM API; writes transaction ----------+      |
-                                                                     |
-Sweeper Lambda (EventBridge Scheduler) re-queues stale pending events|
-                                                                     |
-TanStack Start app (DigitalOcean droplet, Caddy) --------------------+
-  issues API tokens, dashboard, review inbox; not in the capture path
+```mermaid
+flowchart TB
+    subgraph phone["iPhone (Shortcuts)"]
+        sms["Bank SMS automation<br/>(the capture path)"]
+        notif["Notification trigger<br/>(planned, iOS 27)"]
+        wallet["Wallet trigger<br/>(disabled 2026-11-30)"]
+    end
+
+    tg["Telegram"]
+    llm["LLM API"]
+    db[("Postgres (Neon)")]
+
+    subgraph aws["AWS ap-southeast-1"]
+        ingest["Ingest Lambda<br/>(Go, Function URL)"]
+        queue["SQS enrich queue"]
+        dlq["Dead-letter queue"]
+        enrich["Enrich Lambda (Go)"]
+        sched["EventBridge Scheduler<br/>(hourly)"]
+        sweeper["Sweeper Lambda (Go)"]
+        bot["Review bot Lambda<br/>(Go, Function URL)"]
+    end
+
+    web["TanStack Start app<br/>(DigitalOcean droplet, Caddy)<br/>tokens, dashboard, review inbox"]
+
+    sms -- "HTTPS POST, Bearer ingest token" --> ingest
+    notif -.-> ingest
+    wallet -.-> ingest
+    ingest -- "insert raw event" --> db
+    ingest -- "send event_id" --> queue
+    queue -- "after 5 failed receives" --> dlq
+    queue --> enrich
+    enrich -- "extract and categorize" --> llm
+    enrich -- "write transaction" --> db
+    enrich -. "review alert" .-> tg
+    sched --> sweeper
+    sweeper -- "find stale pending events" --> db
+    sweeper -- "re-queue event_id" --> queue
+    tg -- "webhook" --> bot
+    bot -- "replies, buttons" --> tg
+    bot -- "query spec, tools" --> llm
+    bot -- "reviews, spending queries" --> db
+    web -.-> db
 ```
 
 The TypeScript app and the Go Lambdas meet only at the Postgres schema and the
-`api_tokens` table (the app creates tokens; ingest verifies them).
+`api_tokens` table (the app creates tokens; ingest verifies them). Dashed arrows are planned or
+disabled. The diagram is Mermaid: GitHub renders it in the Markdown view; in VS Code, a Mermaid
+preview extension (e.g. "Markdown Preview Mermaid Support") renders it in the Markdown preview.
 
 ## 3. Components
 
 ### iPhone Shortcuts (capture)
 
-- **Wallet automation** (Decided): Shortcuts > Automation > + > Wallet. Called "Transaction"
+- **Wallet automation** (Decided; **disabled 2026-11-30**, it wasn't working at all. The bank
+  SMS automation is the only capture path for now. Revisit with the notification trigger.):
+  Shortcuts > Automation > + > Wallet. Called "Transaction"
   before iOS 26. Needs iOS 17+. Pick the cards to track, enable Run Immediately.
   The Shortcut Input is a transaction with fields Transaction, Card, Merchant, Amount, Name.
   Action: Get Contents of URL, POST, JSON body, `Authorization: Bearer <token>` header.
@@ -139,8 +165,13 @@ the field formats; existing rows keep their old keys.
     that isn't an event message, or an event ID that doesn't exist, is acknowledged and
     logged, not retried: redelivery can't fix it.
   - An event already `done` or `discarded` is acknowledged without calling the LLM.
+  - The model's own category is also stored, before aliases, in `llm_category` (Proposed
+    2026-11-30, row 20), so corrections and alias overrides never erase what the model said.
   - Merchant aliases: a `user` alias replaces merchant and category and clears the category
-    and transfer problems; an `llm` alias replaces them but clears nothing. A new alias is
+    and transfer problems; an `llm` alias replaces them but clears nothing. Change (Proposed
+    2026-11-30, milestone 3): a `user` alias also clears the low-confidence problem, since you
+    decided merchant and category yourself; the amount, card and currency checks still apply.
+    This is what makes a review correction stick for the next payment at that merchant. A new alias is
     remembered only when there was none, merchant_raw, merchant and category are all set,
     and validation found no problems. `raw_name` is normalized by trimming, collapsing
     whitespace and uppercasing.
@@ -243,6 +274,66 @@ lightweight outbox pattern: covers the gap when ingest wrote the event but the S
 - Read-only: role `sweeper` has SELECT on `capture_events (id, status, received_at)` and
   nothing else (no payload, no writes). Enrich owns every status change.
 
+### Review bot (Telegram) (Proposed 2026-11-30)
+
+Reviews `needs_review` transactions and answers questions about spending, from Telegram. Replaces
+the review inbox until the web app exists, and is built before it. Built in stages (milestone 3):
+
+1. **Commands and buttons, no LLM.** `/review` lists pending reviews 5 at a time, each with
+   Approve and Change category; changing a category asks "Remember this merchant?" (yes saves a
+   `user` alias). `/spend` and `/spend last-month` give totals by category. Enrich pushes a
+   message when it writes a `needs_review` transaction. Button taps never call the LLM.
+2. **One structured-output call for typed questions.** The LLM turns the text into a query spec
+   (`intent`: spending, list, reviews or unsupported; `start`, `end`, `category`, `merchant`,
+   `group_by`); Go validates it, runs the matching sqlc query and formats the reply from a
+   template. One call, no loop. Same split as enrich: the LLM extracts, Go verifies.
+3. **Tool-use loop for multi-step questions** and follow-ups ("compare with last month", "and
+   the month before?", "approve all the Grab ones except #3"), added when stage 2's spec can't
+   express real questions. Read tools run directly; every write is shown back with a Confirm
+   button and runs only after the tap.
+
+Design rules:
+
+- **No model-written SQL, and the model never touches the database.** The model only sees tool
+  descriptions and returns a request; Go validates the arguments and runs a fixed sqlc query.
+  The user ID comes from the verified sender, never from the model. Postgres does all money
+  math in integer cents; the model never does arithmetic.
+- **The bot formats records itself** (lists, review cards, confirmations), so amounts, merchant
+  names and dates are never retyped by the model and buttons can be attached. The model writes
+  only free-text answers, sent as plain text; the bot's own messages use HTML with one escaping
+  function (merchant names contain `*`, `_` and `.`). After a list, the model gets only a short
+  note ("shown 4 rows, #1-#4 -> ids"), so it can resolve "approve 1 and 2".
+- **One operations package** (e.g. `internal/review`: `PendingReviews`, `Approve`,
+  `SetCategory(remember)`, `Spending(spec)`, ...) holds the queries, validation, user scoping and
+  the confirm-before-write rule. Stage 1 handlers call it directly, stage 2's spec is its argument
+  type, stage 3's tools dispatch to the same methods, and an MCP server can wrap it later. No
+  stage is a rewrite.
+- **Approve** moves `needs_review` to `provisional` (reviewed, not yet matched to a statement);
+  `confirmed` stays reserved for statement reconciliation. Approve and Change category also set
+  `reviewed_at` (row 20), the only record that you checked it.
+- **Infrastructure:** a Go Lambda behind a Function URL as Telegram's webhook, no always-on
+  compute. It checks Telegram's `X-Telegram-Bot-Api-Secret-Token` header and replies only to one
+  allowed Telegram user ID, mapped to one `users.id` (both in config; web-session linking comes
+  with the web app, section 8). SSM SecureStrings for the bot token, the webhook secret, its own
+  LLM API key and its database URL. Timeout around 30 s (a question is 2-3 LLM calls). Private
+  chats only.
+- **Its own Postgres role**, `review_bot`: SELECT on transactions, categories and
+  merchant_aliases; UPDATE only `status`, `merchant`, `category`, `notes`, `reviewed_at`,
+  `updated_at` on transactions; INSERT and UPDATE on merchant_aliases. Scoped to the configured user in every
+  query.
+- **Review alerts from enrich:** after committing a `needs_review` transaction, enrich makes the
+  alert happen (directly via the Telegram API, or through a small queue the bot consumes; open,
+  section 9). An alert must never fail or retry the enrich write.
+- **Teaching without retraining** (in order of reliability): (1) `user` merchant aliases with the
+  enrich rule change above; (2) later, past corrections for similar merchants added to the
+  enrich prompt as examples (plain text or `pg_trgm` matching first, embeddings only if that
+  isn't enough); (3) better category descriptions, found from the corrections; fine-tuning is
+  not worth it at about 300 events a month. Corrections also become the labelled eval set
+  (section 7).
+- LLM access through a small provider-neutral chat interface with tool support, like
+  `Extractor`. Start on Haiku; move up only if the stage 2 or 3 eval shows wrong tools or
+  arguments.
+
 ### Postgres (Neon free plan) (Proposed)
 
 - Region `ap-southeast-1`, same as the Lambdas.
@@ -273,7 +364,8 @@ lightweight outbox pattern: covers the gap when ingest wrote the event but the S
 ### CI/CD (GitHub Actions) (Decided 2026-11-29)
 
 One workflow, `.github/workflows/ci.yml`, triggered by a push to `main` that touches
-`lambdas/`, `infra/main/`, `db/` or the workflow itself. There are no pull requests: all work is
+`lambdas/`, `infra/main/`, `infra/bootstrap/` (validated only, never applied), `db/` or the
+workflow itself. There are no pull requests: all work is
 pushed straight to `main`, so the push is the trigger and CI runs after the code lands. A failing
 check blocks the deploy, so broken code never reaches AWS, but `main` can be briefly broken.
 
@@ -291,6 +383,14 @@ check blocks the deploy, so broken code never reaches AWS, but `main` can be bri
   `repo:kjj1998@51501425/kinji-v2@1435721189:environment:production` (GitHub's immutable
   subject format: owner and repo IDs, so a recreated repo with the same name doesn't match), so
   only the gated job can assume it.
+- The deploy role can create IAM roles, which on its own would make it an administrator (create
+  a role with an Allow `*` policy that trusts itself, then assume it). So every role
+  `infra/main` creates carries the permissions boundary `kinji-v2-lambda-boundary` (logs, the
+  `/kinji-v2/*` parameters, the `kinji-v2-*` queues, invoking `kinji-v2-*` functions; nothing
+  from IAM, STS or KMS). The deploy role may create a role or change its inline policy only when
+  that role carries exactly this boundary, may pass roles only to Lambda and Scheduler, and has
+  explicit Denies on the CI roles, the boundary policy, the OIDC provider, and removing any
+  role's boundary. Widening the boundary is a hand-applied bootstrap change.
 - Both CI roles can read the secret SSM parameters (Accepted 2026-11-29). Refreshing an
   `aws_ssm_parameter` calls `GetParameter` with decryption even with `value_wo`, so whoever
   plans `infra/main` must be able to decrypt. Rejected: `-refresh=false` (no drift detection);
@@ -381,7 +481,8 @@ incomplete or confidence is low.
 | Store raw payloads before any parsing | Proposed | Nothing is lost when the LLM is slow or down; events can be replayed when prompts or models change; real payloads become eval cases |
 | Neon free plan for Postgres | Proposed | $0, reachable over TLS from Lambda without a VPC, pgvector, free branches for test databases |
 | SQS + DLQ + sweeper | Proposed | Retries and failure visibility without running servers; sweeper covers a failed SQS send after the DB write |
-| Wallet trigger first, notification trigger next | Proposed | Wallet trigger gives structured fields; notifications cover in-app and web Apple Pay and late Wallet records |
+| Wallet trigger first, notification trigger next | Changed 2026-11-30 | The Wallet automation wasn't working at all and is disabled; the bank SMS automation (since 2026-11-12) is the capture path. Notification trigger still planned |
+| Review and questions in a Telegram bot, built before the web app | Proposed 2026-11-30 | Reviews happen where alerts already arrive, with one tap for the common case. Staged: buttons and commands (no LLM), then one structured-output call per question, then a tool-use loop only for multi-step questions. Each step is the simplest thing that works, chosen from evals; one operations package means no stage is a rewrite |
 | Postgres 18 on Neon | Decided | Built-in `uuidv7()` for time-ordered ids, no extension needed |
 | Better Auth for web app auth | Proposed | Username/password now, Google/GitHub/Microsoft later without schema changes; schema stays in goose migrations rather than its CLI |
 | goose for migrations | Decided | Go-native, so migrations can be embedded in a Go binary for CI; sqlc reads goose's annotated SQL files and ignores the Down sections. dbmate was the alternative |
@@ -404,7 +505,7 @@ incomplete or confidence is low.
 | 7 | SSM SecureString with the ingest role's pooled connection string | 1, 5 | **Done 2026-10-28.** Also `/kinji-v2/mint-token/database-url` for the CLI, read at run time so the passwords live only in SSM. First resource in the main stack (`infra/main`, state key `main/terraform.tfstate`). Terraform creates `/kinji-v2/ingest/database-url` with write-only `value_wo = "placeholder"` and `value_wo_version = 1`; the real value is then set in the console. Write-only values never reach state, unlike `value` + `ignore_changes`, which still reads the decrypted value back into state on refresh. Bumping `value_wo_version` (or replacing the resource) resets it to the placeholder |
 | 8 | Ingest Lambda code | 4 | **Done 2026-11-06.** Envelope body and milestone 1 dedupe key as in section 3 (Ingest Lambda). `internal/ingest` holds the handler behind a `Store` interface (tested with a fake store); `cmd/ingest` reads the connection string from SSM at cold start (parameter name from `DATABASE_URL_PARAM`) and uses a pgx pool with `MaxConns` 2. Responses: 405, 400 (bad body or source), 413 (over 16 KiB), 401 (every auth failure, one generic message), 500, and 202 with `status` `accepted`, `duplicate` or `dropped` (OTP-like payload, not stored). Dedupe key is SHA-256 of a `v1` tag, user ID, source and raw body, with separators. A failed `last_used_at` update is logged but still returns 202 |
 | 9 | Terraform: IAM role, function, Function URL, reserved concurrency, log retention | 2, 7, 8 | **Done 2026-11-07** (`infra/main/lambda_ingest.tf`). Role can only write logs and read its own parameter. Function `kinji-v2-ingest`: arm64, timeout 10 s for Neon cold starts, reserved concurrency 5, log group created by Terraform with 14-day retention. Code is a local zip: `archive_file` zips `lambdas/build/ingest/bootstrap` (per-Lambda folder since 2026-11-14; was `lambdas/bootstrap`) and `source_code_hash` triggers redeploys, so the binary must be built before `plan`. How CI deploys code is open until step 17. Function URL with auth `NONE` (the bearer token is the auth) needs two permissions: `lambda:InvokeFunctionUrl` (condition: URL auth type `NONE`) and `lambda:InvokeFunction` limited to `invoked_via_function_url`, so the direct Invoke API stays closed. Verified with `curl`: accepted, duplicate, 401, 405, OTP dropped, `last_used_at` set |
-| 10 | Wallet automation in Shortcuts | 6, 9 | Test the deployed function with `curl` first |
+| 10 | Wallet automation in Shortcuts | 6, 9 | **Disabled 2026-11-30**: built, but it wasn't working at all. The bank SMS automation (section 3) captures payments instead |
 
 After step 10: pay normally for about a week and inspect real rows before writing parsers.
 
@@ -418,10 +519,26 @@ After step 10: pay normally for about a week and inspect real rows before writin
 | 14 | LLM API key in SSM | 1 | **Done 2026-11-14** (`infra/main/ssm.tf`). `/kinji-v2/enrich/llm-api-key` (provider-neutral name; currently an Anthropic key) and `/kinji-v2/enrich/database-url` (placeholder until step 15 enables `enrich` login), both `SecureString` with write-only `value_wo`. Direct provider rather than Bedrock for now. Key named `kinji-v2-enrich`, pasted straight into the SSM console. Cost cap: prepaid API credits with auto-reload off (per-workspace spend limits are not generally available in the Anthropic Console); when credits run out, enrich fails, messages go to the DLQ and events stay in Postgres for redrive. Enrich's IAM read access to `/kinji-v2/enrich/*` comes with step 15 |
 | 15 | Enrich Lambda with SQS trigger | 11, 13, 14 | **Done 2026-11-27** (`internal/llm`, `internal/enrich`, `cmd/enrich`, `infra/main/lambda_enrich.tf`). Logic is tested without AWS: `openaicompat` against an `httptest` server, `Validate` as a pure function, and the handler against an in-memory store and a fake extractor (rollback, redelivery, partial batches, deadline guard, aliases, and a check that logs never contain message content). `cmd/enrich` builds the handler once per cold start: both secrets from SSM (fails init if either is unset or still `placeholder`), a 2-connection pool with a ping, the LLM client with SDK retries off (SQS retries instead), and `InTx` via `pgx.BeginFunc`. `enrich` role given a login; its pooled URL is in SSM. Function `kinji-v2-enrich`: arm64, 60 s timeout, 128 MB, no reserved concurrency, 14-day logs. Role can write its logs, read the two enrich parameters, and receive/delete on the enrich queue only. Event source mapping: batch 5, `ReportBatchItemFailures`, `maximum_concurrency = 2` (at most 4 Neon connections and 2 LLM calls in flight). Verified on deploy: the 3 events already queued from step 12 testing were processed, 2 provisional and 1 needs_review, each on its first attempt; rows checked by hand in Postgres; queue and DLQ empty. Cold start 0.3-1.3 s, 2-3 s per record, 48 MB peak |
 | 16 | Sweeper Lambda + EventBridge Scheduler | 11, 13 | **Done 2026-11-28** (migration `00007_sweeper_role.sql`, query `ListStalePendingEvents`, `internal/sweeper`, `cmd/sweeper`, `infra/main/lambda_sweeper.tf`). The SQS sender moved from `cmd/ingest` to `internal/queue` so ingest and the sweeper share it. Handler: one query (pending, older than 5 min, oldest first, at most 100), then one send per ID; a failed send is logged and the loop continues; a deadline guard (3 s margin) stops sending before the timeout. One `sweep done` summary line per run (found, sent, failed, skipped, more), and an error return when anything failed or was skipped, so the run counts in the Errors metric. Tested with a fake store and queue: query params, empty run, send failure, query failure, deadline guard (including mid-loop), and the summary line. `cmd/sweeper`: database URL from SSM (fails init if unset or still `placeholder`), 1-connection pool with a ping. Role `sweeper` given a login; its pooled URL is in SSM. Function `kinji-v2-sweeper`: arm64, 60 s timeout, 128 MB, reserved concurrency 1, 14-day logs, async retries off (`maximum_retry_attempts = 0`). Role can write its logs, read its one parameter, and `sqs:SendMessage` on the enrich queue only. Schedule `rate(1 hour)`, no flexible window, Scheduler retries off; Scheduler has its own role (trusts `scheduler.amazonaws.com` for this account only) that can invoke only this function. Verified on deploy: the first scheduled run failed at init on the placeholder (as designed); after the URL was set, the next run found and sent 13 stale pending events, enrich wrote all 13, and the run after found 0. Queue and DLQ empty. Cold start about 1.2 s (mostly the Neon connection), runs 20-230 ms, 39 MB peak |
-| 17 | GitHub Actions: test, build, Terraform, migrations, via GitHub OIDC | after 9 | In progress. Design in section 3 (CI/CD): one workflow, test then plan then approved apply; migrations stay manual for now |
+| 17 | GitHub Actions: test, build, Terraform, migrations, via GitHub OIDC | after 9 | **Done 2026-11-30** (`.github/workflows/ci.yml`, `infra/bootstrap/github_oidc.tf`). Design in section 3 (CI/CD). `test` (vet, test, `sqlc diff`, fmt, validate both stacks), `plan` (builds the three binaries, saved plan plus zips as a 1-day artifact, summary line on the run page), `apply` (only when the plan has changes, `production` environment with me as required reviewer and deployments from `main` only, applies the saved plan). Every action pinned to a commit SHA, `contents: read` by default, one `terraform-main` concurrency group. OIDC provider, plan role (`kinji-v2-ci-plan`, read-only) and deploy role (`kinji-v2-ci-deploy`, permissions boundary plus explicit Denies) in bootstrap; the four `infra/main` roles carry the boundary. Verified: plan role assumed from `main`, plan and approved apply ran in Actions. Migrations stay manual |
 
 The notification trigger can be added any time after milestone 1: a second Shortcuts automation
 on iOS 27 plus a `source` field in ingest. The enrich step then needs to parse notification text.
+
+### Milestone 3: review in Telegram, and learning from corrections (Proposed 2026-11-30)
+
+Design in section 3 (Review bot).
+
+| # | What | Depends on | Notes |
+|---|---|---|---|
+| 18 | Look at why transactions land in review | 15 | **Done 2026-11-30.** 17 transactions: 12 provisional, 5 `needs_review` (29%, the baseline for row 24). All 5 for low confidence only: no failed checks, no transfers. Merchants: `MYACTIVESG PLUS` 3 (Health), `COS SG0002` 1 (Shopping), `Grab* A-A4COVHCGXACJAV` 1 (Transport); every guess looked right. Every confidence was exactly 0.60, so Haiku uses it as "not sure" rather than a calibrated probability (row 25). Rows 19 plus two `user` aliases would have left 1 of 17 in review (Grab). Grab should stay in review: its raw name has a per-payment reference, and "Grab*" covers rides, food and groceries, so no alias fits it |
+| 19 | Enrich: a `user` alias also clears low confidence | 15 | Testable with aliases added by SQL, before the bot exists |
+| 20 | `review_bot` Postgres role, queries, `internal/review` | 13 | Pending reviews, approve, set category, remember merchant, spending by category over SGT date ranges. Fake-store tests, like enrich. Migration also adds `transactions.reviewed_at timestamptz` (NULL until you approve or correct it in the bot), so a human-checked transaction can be told apart from one enrich accepted on its own: reviewed rows are verified labels for evals (rows 25, 26), and `provisional` alone can't say which. Set by Approve and Change category, never by enrich. Also adds `transactions.llm_category text REFERENCES categories (name) ON UPDATE CASCADE`: the model's own category, captured **before** aliases are applied and never changed afterwards, because `category` gets overwritten by an alias or a correction. Then a reviewed row is a complete eval example (raw SMS, the model's guess, `confidence`, your answer), which row 25's calibration check needs. Needs an enrich change: keep the model's category in `Outcome` before `applyAlias`, and write it in the transaction insert (enrich's table-level INSERT grant already covers the new column; `review_bot` gets no UPDATE on it). Rows written before the migration keep NULL: whether an alias replaced their guess can't be recovered |
+| 21 | Bot Lambda, stage 1: webhook, auth, `/review`, buttons, `/spend` | 20 | Telegram bot via BotFather; token, webhook secret and DB URL in SSM; set the webhook with `setWebhook` and `secret_token` |
+| 22 | Review alerts from enrich | 21 | Direct call or a queue (section 9); must not affect the enrich write |
+| 23 | Stage 2: query spec for typed questions | 21 | Eval: 30-50 questions with the expected spec, scored per field |
+| 24 | Corrections as prompt examples in enrich | 19 | Measure the review rate before and after |
+| 25 | Extraction eval on the corrected set | 21 | The section 7 extraction eval, with corrections as labels; also checks confidence calibration and sets the threshold |
+| 26 | Stage 3: tool-use loop | 23 | Only once stage 2 can't express real questions. Writes behind Confirm; keep the stage 2 eval as a regression check |
 
 ## 7. Evals and measurement
 
@@ -431,7 +548,13 @@ on iOS 27 plus a `source` field in ingest. The enrich step then needs to parse n
   caught which payments and how late. Decide from data whether the Wallet trigger is still needed.
 - **Extraction accuracy:** amount, merchant, and card extracted from notification text, checked
   against confirmed transactions.
-- **Categorization:** user corrections in the review inbox are labelled data.
+- **Categorization:** user corrections in the review inbox (the Telegram bot for now) are
+  labelled data.
+- **Confidence calibration:** at the threshold, what share of auto-accepted transactions were
+  later corrected? Sets the threshold from data instead of the guessed 0.7.
+- **Learning curve:** review rate per week, before and after merchant memory and prompt examples.
+- **Bot questions:** a list of questions, each with the expected query spec (stage 2) or tool
+  calls and arguments (stage 3). Scored on the spec or calls, not the wording of the reply.
 - Later: tracing and cost per event; a local model for extraction compared against the API on
   the same eval set; possibly fine-tuning a small categorizer on accumulated corrections.
 
@@ -463,9 +586,11 @@ transactions become `flagged`.
 Singapore banks must send outgoing-payment alerts above a user-set threshold (MAS E-Payments
 User Protection Guidelines); setting the threshold to the minimum makes alerts a reliable channel.
 
-### Telegram bot (distant)
+### Telegram bot: linking through the web app (later)
 
-Read access to expenses from Telegram instead of building a mobile app. No password login:
+The bot itself moved to milestone 3 (section 3, Review bot), configured for one Telegram user
+until the web app exists. What follows is the multi-user linking planned for when it does. No
+password login:
 Telegram identifies the sender of every update (numeric user id), and the webhook's secret
 token proves the update came from Telegram. Auth is a one-time link from a logged-in web
 session: settings page issues a short-lived, single-use code as `t.me/<bot>?start=<code>`; the
@@ -475,13 +600,10 @@ bot receives `/start <code>` and stores telegram user id ↔ `users.id`. Unlinke
   `telegram_links` table. Either is a new migration; `users` does not change.
 - `users.email` is NOT NULL, so Telegram-only sign-up without an email is not supported. Linking
   an existing account is the intended flow.
-- Its own Postgres role, read-only on transactions. Private chats only, never groups.
-- Questions like "how much have I spent this month?" (Proposed 2026-11-14): LLM tool use over
-  fixed, parameterized sqlc queries (`get_spending(start, end, category?)`, `list_transactions`,
-  ...) run as the bot's read-only role and scoped to the linked user. Postgres does the money
-  math in integer cents; the model only picks tools and arguments and phrases the result. No
-  model-written SQL. Its own LLM API key (separate SSM parameter). The same query functions could
-  later be exposed over MCP for Claude Desktop or Claude Code.
+- Questions were first planned (2026-11-14) as LLM tool use over fixed sqlc queries with a
+  read-only role. Superseded 2026-11-30 by the staged design in section 3 (Review bot): the
+  bot now also writes (reviews), with its own limited-write role, and the tool-use loop is the
+  last stage, not the first.
 
 ## 9. Open questions
 
@@ -516,6 +638,21 @@ bot receives `/start <code>` and stores telegram user id ↔ `users.id`. Unlinke
   - Not now: OpenRouter (one key for many models, handy for broad evals, but a middleman that sees
     financial messages, plus a markup); self-hosted Ollama or vLLM (keeps data local, but needs
     always-on or GPU compute, which costs money at rest; not worth it at this volume).
+- What counts as "spending" in the bot's totals (Proposed 2026-11-30): outflows minus inflows
+  in `expense` categories, so refunds and friends' repayments net out (section 4); `transfer`,
+  `income` and `credit` excluded. Open: whether `needs_review` rows count (proposed: yes, with
+  a "includes N unreviewed" note).
+- Bill splits paid by PayNow: when reviewing a transfer you paid for a group, is the whole
+  amount the category's outflow (with friends' repayments as inflows later), or only your share?
+  The section 4 rule implies the whole amount; confirm before the bot's review flow handles
+  transfers.
+- ~~Exact-match aliases may not fit merchants whose raw name varies per payment~~ Answered
+  2026-11-30 (row 18): exact match is enough for now. The one varying name, Grab, is also
+  multi-purpose (rides, food, groceries), so it shouldn't be remembered at all; the bot's
+  "Just this once" option covers it. `COS SG0002` may vary by store; revisit prefix aliases only
+  for a single-purpose merchant that shows the problem.
+- Review alerts: enrich calls Telegram directly (simple, but enrich gets the bot token), or
+  enrich sends to a small queue that the bot consumes (each component keeps its own secrets).
 - TS DB library (Drizzle vs Kysely).
 - Confirm Better Auth when the web app starts (Proposed; see Web app in section 3).
 - Whether to add a custom domain for ingest later (Function URLs need CloudFront for that).

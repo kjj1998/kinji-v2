@@ -942,15 +942,34 @@ func TestHandleAppliesAlias(t *testing.T) {
 			wantStatus: "provisional",
 		},
 		{
+			// The alias answers what the payee is, not whether the message was read right:
+			// a card that isn't in the message still needs review.
 			name:  "user alias keeps other problems",
 			alias: userAlias,
 			change: func(ex *llm.Extraction) {
 				ex.Category = nil
 				ex.Confidence = 0.3
+				ex.Card = new("9999")
 			},
 			wantStatus:   "needs_review",
-			wantNotes:    []string{"low confidence"},
-			wantNotNotes: []string{"no category"},
+			wantNotes:    []string{"card not in message"},
+			wantNotNotes: []string{"no category", lowConfidence},
+		},
+		{
+			// Row 18: the model was right about MyActiveSG and COS, but said 0.60.
+			name:         "user alias clears low confidence",
+			alias:        userAlias,
+			change:       func(ex *llm.Extraction) { ex.Confidence = 0.6 },
+			wantStatus:   "provisional",
+			wantNotNotes: []string{lowConfidence},
+		},
+		{
+			// Only your answer removes the doubt, not an earlier guess by the model.
+			name:       "llm alias keeps low confidence",
+			alias:      llmAlias,
+			change:     func(ex *llm.Extraction) { ex.Confidence = 0.6 },
+			wantStatus: "needs_review",
+			wantNotes:  []string{lowConfidence},
 		},
 		{
 			name:       "llm alias clears nothing",
@@ -1002,6 +1021,11 @@ func TestHandleAppliesAlias(t *testing.T) {
 				if strings.Contains(txn.Notes.String, n) {
 					t.Errorf("Notes = %s, want no %q", textValue(txn.Notes), n)
 				}
+			}
+			// Clearing a problem never drops the model's number: evals and the calibration
+			// check (design.md row 25) read it.
+			if want := float32(withExtraction(tc.change).Confidence); !txn.Confidence.Valid || txn.Confidence.Float32 != want {
+				t.Errorf("Confidence = %v, want the model's %v", txn.Confidence, want)
 			}
 			if s.called("UpsertMerchantAlias") {
 				t.Error("tried to remember an alias when one already exists")

@@ -22,6 +22,8 @@ const (
 
 	// defaultCurrency replaces a currency the transactions CHECK would reject.
 	defaultCurrency = "SGD"
+
+	lowConfidence = "low confidence"
 )
 
 // Outcome is what enrich does with one extraction.
@@ -157,7 +159,7 @@ func Validate(ex llm.Extraction, in llm.Input) Outcome {
 		out.Txn.Confidence = &c
 
 		if ex.Confidence < minConfidence {
-			out.Problems = append(out.Problems, "low confidence")
+			out.Problems = append(out.Problems, lowConfidence)
 		}
 	}
 
