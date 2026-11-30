@@ -70,7 +70,7 @@ func (q *Queries) GetMerchantAlias(ctx context.Context, arg GetMerchantAliasPara
 
 const insertTransaction = `-- name: InsertTransaction :one
 INSERT INTO transactions (user_id, occurred_at, merchant_raw, merchant, amount_cents, currency, direction,
-    category, card, status, confidence, notes)
+    category, llm_category, card, status, confidence, notes)
 VALUES (
     $1,
     $2,
@@ -83,7 +83,8 @@ VALUES (
     $9,
     $10,
     $11,
-    $12
+    $12,
+    $13
 )
 RETURNING id
 `
@@ -97,12 +98,18 @@ type InsertTransactionParams struct {
 	Currency    string
 	Direction   string
 	Category    pgtype.Text
+	LlmCategory pgtype.Text
 	Card        pgtype.Text
 	Status      string
 	Confidence  pgtype.Float4
 	Notes       pgtype.Text
 }
 
+// TODO R20b-1: add llm_category to the column list and sqlc.narg(llm_category) to VALUES
+//
+//	(narg: NULL when the model gave no category or an unknown one). Then `sqlc generate`;
+//	InsertTransactionParams gains LlmCategory pgtype.Text. enrich's table-level grants
+//	(00006) already cover the new column.
 func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertTransaction,
 		arg.UserID,
@@ -113,6 +120,7 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		arg.Currency,
 		arg.Direction,
 		arg.Category,
+		arg.LlmCategory,
 		arg.Card,
 		arg.Status,
 		arg.Confidence,

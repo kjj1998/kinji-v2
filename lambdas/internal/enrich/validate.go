@@ -53,6 +53,7 @@ type Txn struct {
 	MerchantRaw *string
 	Merchant    *string
 	Category    *string
+	LLMCategory *string
 	Card        *string
 	Confidence  *float64 // nil when the model's value was out of range
 }
@@ -150,6 +151,7 @@ func Validate(ex llm.Extraction, in llm.Input) Outcome {
 		out.Problems = append(out.Problems, "unknown category")
 	default:
 		out.Txn.Category = ex.Category
+		out.Txn.LLMCategory = new(*ex.Category)
 	}
 
 	if ex.Confidence < 0 || ex.Confidence > 1 {

@@ -320,6 +320,7 @@ func insertParams(userID uuid.UUID, out Outcome) db.InsertTransactionParams {
 		MerchantRaw: textPtr(out.Txn.MerchantRaw),
 		Merchant:    textPtr(out.Txn.Merchant),
 		Category:    textPtr(out.Txn.Category),
+		LlmCategory: textPtr(out.Txn.LLMCategory),
 		Card:        textPtr(out.Txn.Card),
 		Status:      status,
 		Notes:       problems,

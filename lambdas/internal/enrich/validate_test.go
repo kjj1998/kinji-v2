@@ -207,6 +207,7 @@ func TestValidateClean(t *testing.T) {
 		{"MerchantRaw", txn.MerchantRaw, "SIMPLYGO APP"},
 		{"Merchant", txn.Merchant, "SIMPLYGO"},
 		{"Category", txn.Category, "Transport"},
+		{"LLMCategory", txn.LLMCategory, "Transport"},
 	}
 	for _, p := range ptrs {
 		if p.got == nil {
@@ -388,6 +389,9 @@ func TestValidateProblems(t *testing.T) {
 			check: func(t *testing.T, txn Txn) {
 				if txn.Category != nil {
 					t.Errorf("Category = %q, want nil", *txn.Category)
+				}
+				if txn.LLMCategory != nil {
+					t.Errorf("LLMCategory = %q, want nil", *txn.LLMCategory)
 				}
 			},
 		},

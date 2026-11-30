@@ -497,6 +497,7 @@ func TestHandleWritesTransaction(t *testing.T) {
 		{"MerchantRaw", textValue(txn.MerchantRaw), `"SIMPLYGO APP"`},
 		{"Merchant", textValue(txn.Merchant), `"SIMPLYGO"`},
 		{"Category", textValue(txn.Category), `"Transport"`},
+		{"LlmCategory", textValue(txn.LlmCategory), `"Transport"`},
 		{"Card", textValue(txn.Card), `"3907"`},
 		{"OccurredAt", txn.OccurredAt.Equal(in.ReceivedAt), true},
 	}
@@ -1005,6 +1006,17 @@ func TestHandleAppliesAlias(t *testing.T) {
 			}
 			if got := textValue(txn.Category); got != `"Food"` {
 				t.Errorf("Category = %s, want the alias's \"Food\"", got)
+			}
+			// The alias never reaches llm_category: it keeps the model's answer, so an alias
+			// override shows up as llm_category != category. NULL when the model gave no
+			// category or one that isn't listed (the column is a foreign key).
+			wantLLM := "NULL"
+			if c := withExtraction(tc.change).Category; c != nil &&
+				slices.ContainsFunc(validInput().Categories, func(k llm.Category) bool { return k.Name == *c }) {
+				wantLLM = fmt.Sprintf("%q", *c)
+			}
+			if got := textValue(txn.LlmCategory); got != wantLLM {
+				t.Errorf("LlmCategory = %s, want the model's %s", got, wantLLM)
 			}
 			if txn.Status != tc.wantStatus {
 				t.Errorf("Status = %q, want %q (notes %s)", txn.Status, tc.wantStatus, textValue(txn.Notes))

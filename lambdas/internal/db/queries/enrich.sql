@@ -27,7 +27,7 @@ FOR UPDATE;
 
 -- name: InsertTransaction :one
 INSERT INTO transactions (user_id, occurred_at, merchant_raw, merchant, amount_cents, currency, direction,
-    category, card, status, confidence, notes)
+    category, llm_category, card, status, confidence, notes)
 VALUES (
     sqlc.arg(user_id),
     sqlc.arg(occurred_at),
@@ -37,6 +37,7 @@ VALUES (
     sqlc.arg(currency),
     sqlc.arg(direction),
     sqlc.narg(category),
+    sqlc.narg(llm_category),
     sqlc.narg(card),
     sqlc.arg(status),
     sqlc.narg(confidence),

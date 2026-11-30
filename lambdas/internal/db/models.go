@@ -68,6 +68,8 @@ type Transaction struct {
 	Notes       pgtype.Text
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	ReviewedAt  *time.Time
+	LlmCategory pgtype.Text
 }
 
 type TransactionSource struct {
