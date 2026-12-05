@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/llm"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/merchant"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/queue"
 )
 
@@ -237,7 +238,7 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 		if shouldRemember(out, aliasFound) {
 			err := q.UpsertMerchantAlias(ctx, db.UpsertMerchantAliasParams{
 				UserID:   ev.UserID,
-				RawName:  normalizeRawName(*out.Txn.MerchantRaw),
+				RawName:  merchant.NormalizeRawName(*out.Txn.MerchantRaw),
 				Merchant: *out.Txn.Merchant,
 				Category: *out.Txn.Category,
 			})

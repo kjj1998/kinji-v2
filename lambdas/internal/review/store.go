@@ -1,0 +1,47 @@
+// Package review is the review bot's logic (design.md section 3 "Review bot", row 20d):
+// list what needs review, approve or correct it, remember merchants, and total spending.
+// It returns plain data. Telegram formatting (money, SGT times, buttons) lives in the bot
+// Lambda (row 21), so the same functions can back stage 2, stage 3 and an MCP server later.
+//
+// Every function takes the user ID from the caller, who got it from the verified Telegram
+// sender. Never from message text.
+package review
+
+import (
+	"context"
+
+	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
+)
+
+// Queries run on the pool, outside any transaction. *db.Queries satisfies it.
+type Queries interface {
+	ListPendingReviews(ctx context.Context, arg db.ListPendingReviewsParams) ([]db.ListPendingReviewsRow, error)
+	CountPendingReviews(ctx context.Context, arg db.CountPendingReviewsParams) (int64, error)
+	GetTransactionForReview(ctx context.Context, arg db.GetTransactionForReviewParams) (db.GetTransactionForReviewRow, error)
+	ApproveTransaction(ctx context.Context, arg db.ApproveTransactionParams) (int64, error)
+	ListCategoryNames(ctx context.Context) ([]db.ListCategoryNamesRow, error)
+	SpendingByCategory(ctx context.Context, arg db.SpendingByCategoryParams) ([]db.SpendingByCategoryRow, error)
+	SpendingTotal(ctx context.Context, arg db.SpendingTotalParams) ([]db.SpendingTotalRow, error)
+}
+
+// TxQueries run inside one transaction: a correction plus "remember this merchant" must
+// both happen or neither. *db.Queries satisfies it.
+type TxQueries interface {
+	GetTransactionForReview(ctx context.Context, arg db.GetTransactionForReviewParams) (db.GetTransactionForReviewRow, error)
+	CorrectCategory(ctx context.Context, arg db.CorrectCategoryParams) (int64, error)
+	RememberMerchant(ctx context.Context, arg db.RememberMerchantParams) error
+}
+
+// Fails to compile if `sqlc generate` changes a signature.
+var (
+	_ Queries   = (*db.Queries)(nil)
+	_ TxQueries = (*db.Queries)(nil)
+)
+
+// Store is everything review needs from Postgres. InTx commits when fn returns nil and
+// rolls back otherwise, returning fn's error unchanged (so errors.Is still works). The bot
+// Lambda implements it the same way as cmd/enrich/store.go (pgx.BeginFunc + db.New(tx)).
+type Store interface {
+	Queries
+	InTx(ctx context.Context, fn func(TxQueries) error) error
+}

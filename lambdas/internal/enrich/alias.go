@@ -4,26 +4,17 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/merchant"
 )
 
 // Problems a user alias answers: the user already said what this payee is.
 // The `llm` alias path doesn't change: an llm alias clears nothing (see applyAlias).
 // Keep `confidence` on the transaction as the model reported it; only the problem goes.
 var aliasClears = []string{"no category", "unknown category", "transfer to or from a person", lowConfidence}
-
-// normalizeRawName is the merchant_aliases key for a raw merchant name: trimmed, runs of
-// whitespace collapsed to one space, uppercased. "shopee  sg mp " and "SHOPEE SG MP" share
-// an alias. Store numbers and the like are left alone until real data shows the variants.
-func normalizeRawName(s string) string {
-	fields := strings.Fields(s)
-	normalized := strings.Join(fields, " ")
-	return strings.ToUpper(normalized)
-}
 
 // applyAlias looks up the alias for out's raw merchant and, if there is one, replaces the
 // model's merchant and category with it. found reports whether an alias existed, so the
@@ -37,7 +28,7 @@ func (h *Handler) applyAlias(ctx context.Context, userID uuid.UUID, out *Outcome
 	// Get the merchant alias
 	row, err := h.Store.GetMerchantAlias(ctx, db.GetMerchantAliasParams{
 		UserID:  userID,
-		RawName: normalizeRawName(*out.Txn.MerchantRaw),
+		RawName: merchant.NormalizeRawName(*out.Txn.MerchantRaw),
 	})
 
 	// Return false and nil when no merchant alias is found
