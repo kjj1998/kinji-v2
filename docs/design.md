@@ -312,18 +312,21 @@ Design rules:
   `confirmed` stays reserved for statement reconciliation. Approve and Change category also set
   `reviewed_at` (row 20), the only record that you checked it.
 - **Infrastructure:** a Go Lambda behind a Function URL as Telegram's webhook, no always-on
-  compute. It checks Telegram's `X-Telegram-Bot-Api-Secret-Token` header and replies only to one
-  allowed Telegram user ID, mapped to one `users.id` (both in config; web-session linking comes
-  with the web app, section 8). SSM SecureStrings for the bot token, the webhook secret, its own
+  compute. It checks Telegram's `X-Telegram-Bot-Api-Secret-Token` header, then looks the sender's
+  Telegram user ID up in `telegram_links` (Decided 2026-12-06) to get their `users.id`; unlinked
+  senders get no reply and a 200. Replies go to the update's `chat.id`; the stored ID is for
+  messages the bot starts (review alerts). Links are created by `mint-token link-telegram` until
+  the web app's `/start <code>` flow exists (section 8). SSM SecureStrings for the bot token, the webhook secret, its own
   LLM API key and its database URL. Timeout around 30 s (a question is 2-3 LLM calls). Private
   chats only.
 - **Its own Postgres role**, `review_bot`: SELECT on transactions, categories and
   merchant_aliases; UPDATE only `status`, `merchant`, `category`, `notes`, `reviewed_at`,
-  `updated_at` on transactions; INSERT and UPDATE on merchant_aliases. Scoped to the configured user in every
-  query.
+  `updated_at` on transactions; INSERT and UPDATE on merchant_aliases; SELECT on
+  `telegram_links`. Scoped to the linked user in every query.
 - **Review alerts from enrich:** after committing a `needs_review` transaction, enrich makes the
   alert happen (directly via the Telegram API, or through a small queue the bot consumes; open,
-  section 9). An alert must never fail or retry the enrich write.
+  section 9). An alert must never fail or retry the enrich write. Whichever component sends it
+  needs SELECT on `telegram_links` to find the user's Telegram ID, and skips users with no link.
 - **Teaching without retraining** (in order of reliability): (1) `user` merchant aliases with the
   enrich rule change above; (2) later, past corrections for similar merchants added to the
   enrich prompt as examples (plain text or `pg_trgm` matching first, embeddings only if that
@@ -482,6 +485,7 @@ incomplete or confidence is low.
 | Neon free plan for Postgres | Proposed | $0, reachable over TLS from Lambda without a VPC, pgvector, free branches for test databases |
 | SQS + DLQ + sweeper | Proposed | Retries and failure visibility without running servers; sweeper covers a failed SQS send after the DB write |
 | Wallet trigger first, notification trigger next | Changed 2026-11-30 | The Wallet automation wasn't working at all and is disabled; the bank SMS automation (since 2026-11-12) is the capture path. Notification trigger still planned |
+| Telegram links stored in the database, not config | Decided 2026-12-06 | The app is meant to have sign-up, so the bot is multi-user from the start: a `telegram_links` table (Telegram user ID ↔ `users.id`) replaces a single allowed ID in Lambda config. Keeps a personal identifier out of the public repo and CI, and the bot's code doesn't change when a second user arrives. Costs one primary-key lookup per update |
 | Review and questions in a Telegram bot, built before the web app | Proposed 2026-11-30 | Reviews happen where alerts already arrive, with one tap for the common case. Staged: buttons and commands (no LLM), then one structured-output call per question, then a tool-use loop only for multi-step questions. Each step is the simplest thing that works, chosen from evals; one operations package means no stage is a rewrite |
 | Postgres 18 on Neon | Decided | Built-in `uuidv7()` for time-ordered ids, no extension needed |
 | Better Auth for web app auth | Proposed | Username/password now, Google/GitHub/Microsoft later without schema changes; schema stays in goose migrations rather than its CLI |
@@ -531,9 +535,9 @@ Design in section 3 (Review bot).
 | # | What | Depends on | Notes |
 |---|---|---|---|
 | 18 | Look at why transactions land in review | 15 | **Done 2026-11-30.** 17 transactions: 12 provisional, 5 `needs_review` (29%, the baseline for row 24). All 5 for low confidence only: no failed checks, no transfers. Merchants: `MYACTIVESG PLUS` 3 (Health), `COS SG0002` 1 (Shopping), `Grab* A-A4COVHCGXACJAV` 1 (Transport); every guess looked right. Every confidence was exactly 0.60, so Haiku uses it as "not sure" rather than a calibrated probability (row 25). Rows 19 plus two `user` aliases would have left 1 of 17 in review (Grab). Grab should stay in review: its raw name has a per-payment reference, and "Grab*" covers rides, food and groceries, so no alias fits it |
-| 19 | Enrich: a `user` alias also clears low confidence | 15 | Testable with aliases added by SQL, before the bot exists |
-| 20 | `review_bot` Postgres role, queries, `internal/review` | 13 | Pending reviews, approve, set category, remember merchant, spending by category over SGT date ranges. Fake-store tests, like enrich. Migration also adds `transactions.reviewed_at timestamptz` (NULL until you approve or correct it in the bot), so a human-checked transaction can be told apart from one enrich accepted on its own: reviewed rows are verified labels for evals (rows 25, 26), and `provisional` alone can't say which. Set by Approve and Change category, never by enrich. Also adds `transactions.llm_category text REFERENCES categories (name) ON UPDATE CASCADE`: the model's own category, captured **before** aliases are applied and never changed afterwards, because `category` gets overwritten by an alias or a correction. Then a reviewed row is a complete eval example (raw SMS, the model's guess, `confidence`, your answer), which row 25's calibration check needs. Needs an enrich change: keep the model's category in `Outcome` before `applyAlias`, and write it in the transaction insert (enrich's table-level INSERT grant already covers the new column; `review_bot` gets no UPDATE on it). Rows written before the migration keep NULL: whether an alias replaced their guess can't be recovered |
-| 21 | Bot Lambda, stage 1: webhook, auth, `/review`, buttons, `/spend` | 20 | Telegram bot via BotFather; token, webhook secret and DB URL in SSM; set the webhook with `setWebhook` and `secret_token` |
+| 19 | Enrich: a `user` alias also clears low confidence | 15 | **Done 2026-12-05**, checked on a real charge (`provisional`). Testable with aliases added by SQL, before the bot exists |
+| 20 | `review_bot` Postgres role, queries, `internal/review` | 13 | **Done 2026-12-05** (`00008_review_bot.sql`, `queries/review.sql`, `internal/review`, `internal/merchant`); `llm_category` checked on a real charge. Pending reviews, approve, set category, remember merchant, spending by category over SGT date ranges. Fake-store tests, like enrich. Migration also adds `transactions.reviewed_at timestamptz` (NULL until you approve or correct it in the bot), so a human-checked transaction can be told apart from one enrich accepted on its own: reviewed rows are verified labels for evals (rows 25, 26), and `provisional` alone can't say which. Set by Approve and Change category, never by enrich. Also adds `transactions.llm_category text REFERENCES categories (name) ON UPDATE CASCADE`: the model's own category, captured **before** aliases are applied and never changed afterwards, because `category` gets overwritten by an alias or a correction. Then a reviewed row is a complete eval example (raw SMS, the model's guess, `confidence`, your answer), which row 25's calibration check needs. Needs an enrich change: keep the model's category in `Outcome` before `applyAlias`, and write it in the transaction insert (enrich's table-level INSERT grant already covers the new column; `review_bot` gets no UPDATE on it). Rows written before the migration keep NULL: whether an alias replaced their guess can't be recovered |
+| 21 | Bot Lambda, stage 1: webhook, auth, `/review`, buttons, `/spend` | 20 | Telegram bot via BotFather; token, webhook secret and DB URL in SSM; set the webhook with `setWebhook` and `secret_token`. Migration `00009_telegram_links.sql`: `telegram_links (telegram_user_id bigint PRIMARY KEY, user_id uuid NOT NULL UNIQUE REFERENCES users ON DELETE CASCADE, created_at)`; SELECT for `review_bot`, INSERT for `mint_token`. `mint-token link-telegram --user <uuid> --telegram-id <n>` creates a link. Steps: 21a manual setup (BotFather, Telegram ID, `review_bot` login, SSM values), 21b `internal/telegram` client, 21c `internal/bot` handler, 21d `cmd/bot`, 21e Terraform and CI, 21f `setWebhook` and a real test |
 | 22 | Review alerts from enrich | 21 | Direct call or a queue (section 9); must not affect the enrich write |
 | 23 | Stage 2: query spec for typed questions | 21 | Eval: 30-50 questions with the expected spec, scored per field |
 | 24 | Corrections as prompt examples in enrich | 19 | Measure the review rate before and after |
@@ -588,16 +592,19 @@ User Protection Guidelines); setting the threshold to the minimum makes alerts a
 
 ### Telegram bot: linking through the web app (later)
 
-The bot itself moved to milestone 3 (section 3, Review bot), configured for one Telegram user
-until the web app exists. What follows is the multi-user linking planned for when it does. No
-password login:
+The bot itself moved to milestone 3 (section 3, Review bot). It is multi-user from the start:
+links live in `telegram_links` (row 21), created by `mint-token link-telegram` until the web
+app exists. What follows is the self-service linking planned for when it does. No password
+login:
 Telegram identifies the sender of every update (numeric user id), and the webhook's secret
 token proves the update came from Telegram. Auth is a one-time link from a logged-in web
 session: settings page issues a short-lived, single-use code as `t.me/<bot>?start=<code>`; the
 bot receives `/start <code>` and stores telegram user id ↔ `users.id`. Unlinked senders get nothing.
 
-- Link storage: a Better Auth `account` row (`provider_id = 'telegram'`) or a dedicated
-  `telegram_links` table. Either is a new migration; `users` does not change.
+- Link storage: the `telegram_links` table (Decided 2026-12-06, row 21); `users` does not change.
+  A Better Auth `account` row (`provider_id = 'telegram'`) was the alternative; revisit only if
+  Better Auth needs to see the link. The `/start <code>` flow needs a codes table and INSERT on
+  `telegram_links` for `review_bot`, both added with the web app.
 - `users.email` is NOT NULL, so Telegram-only sign-up without an email is not supported. Linking
   an existing account is the intended flow.
 - Questions were first planned (2026-11-14) as LLM tool use over fixed sqlc queries with a

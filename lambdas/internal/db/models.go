@@ -52,6 +52,12 @@ type MerchantAlias struct {
 	UpdatedAt time.Time
 }
 
+type TelegramLink struct {
+	TelegramUserID int64
+	UserID         uuid.UUID
+	CreatedAt      time.Time
+}
+
 type Transaction struct {
 	ID          uuid.UUID
 	UserID      uuid.UUID
