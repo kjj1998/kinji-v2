@@ -81,6 +81,22 @@ func (s *Service) Approve(ctx context.Context, userID, txnID uuid.UUID) error {
 	return nil
 }
 
+// ReviewTransaction gets a userID's transaction for review
+func (s *Service) ReviewTransaction(ctx context.Context, userID, txnID uuid.UUID) (db.GetTransactionForReviewRow, error) {
+	txn, err := s.Store.GetTransactionForReview(ctx, db.GetTransactionForReviewParams{
+		UserID: userID,
+		ID:     txnID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.GetTransactionForReviewRow{}, ErrNotFound
+	}
+	if err != nil {
+		return db.GetTransactionForReviewRow{}, fmt.Errorf("get transaction: %w", err)
+	}
+
+	return txn, nil
+}
+
 func (s *Service) ChangeCategory(ctx context.Context, userID, txnID uuid.UUID, category string, remember bool) error {
 	return s.Store.InTx(ctx, func(q TxQueries) error {
 		txn, err := q.GetTransactionForReview(ctx, db.GetTransactionForReviewParams{

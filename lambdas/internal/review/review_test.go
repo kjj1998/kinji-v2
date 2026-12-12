@@ -702,3 +702,64 @@ func TestGetSpendingForPeriod(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewTransaction(t *testing.T) {
+	t.Run("returns the user's row", func(t *testing.T) {
+		svc, s := newService()
+		id := s.addTxn(testUserID, "needs_review", nil)
+
+		got, err := svc.ReviewTransaction(t.Context(), testUserID, id)
+		if err != nil {
+			t.Fatalf("ReviewTransaction: %v", err)
+		}
+		want := s.row(t, id)
+		if got.ID != want.ID || got.Direction != want.Direction || got.MerchantRaw != want.MerchantRaw {
+			t.Errorf("got ID %v, Direction %q, MerchantRaw %v; want %v, %q, %v",
+				got.ID, got.Direction, got.MerchantRaw, want.ID, want.Direction, want.MerchantRaw)
+		}
+	})
+
+	t.Run("reviewed rows are still returned", func(t *testing.T) {
+		svc, s := newService()
+		id := s.addTxn(testUserID, "provisional", nil)
+
+		got, err := svc.ReviewTransaction(t.Context(), testUserID, id)
+		if err != nil {
+			t.Fatalf("ReviewTransaction: %v", err)
+		}
+		if got.Status != "provisional" {
+			t.Errorf("Status = %q, want provisional", got.Status)
+		}
+	})
+
+	t.Run("another user's transaction is not found", func(t *testing.T) {
+		svc, s := newService()
+		id := s.addTxn(otherUserID, "needs_review", nil)
+
+		if _, err := svc.ReviewTransaction(t.Context(), testUserID, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("err = %v, want ErrNotFound", err)
+		}
+	})
+
+	t.Run("unknown ID is not found", func(t *testing.T) {
+		svc, _ := newService()
+
+		if _, err := svc.ReviewTransaction(t.Context(), testUserID, uuid.New()); !errors.Is(err, ErrNotFound) {
+			t.Errorf("err = %v, want ErrNotFound", err)
+		}
+	})
+
+	t.Run("store error is wrapped", func(t *testing.T) {
+		svc, s := newService()
+		id := s.addTxn(testUserID, "needs_review", nil)
+		s.fail["GetTransactionForReview"] = errBoom
+
+		_, err := svc.ReviewTransaction(t.Context(), testUserID, id)
+		if !errors.Is(err, errBoom) {
+			t.Errorf("err = %v, want it to wrap errBoom", err)
+		}
+		if errors.Is(err, ErrNotFound) {
+			t.Error("store error reported as ErrNotFound")
+		}
+	})
+}
