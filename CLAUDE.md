@@ -33,6 +33,7 @@ why, what was rejected, and what is still open. Update it when a decision change
   cmd/mint-token  CLI that creates a user and prints an ingest token (bootstrap, until the web app exists)
   internal/     sqlc-generated DB code, event types, LLM client, shared logic
 /db/migrations  SQL migrations: the single source of truth for the schema
+/db/data        hand-run data scripts (not migrations): the category list
 /infra          Terraform
 /docs           design notes
 ```
@@ -130,7 +131,8 @@ Still to be filled in: build, test, migrate, deploy for `/web`.
   provider can be swapped (e.g. a self-hosted OpenAI-compatible model later).
 - **Each component has its own Postgres role and IAM role** with the minimum permissions it needs.
 - **Categories** live in the `categories` table (name, description, type), seeded from Kinji's list
-  plus Travel. Change them with SQL, not a migration; transactions reference them by foreign key and
+  plus Travel and Personal Care. Change them in `db/data/categories.sql` and run it by hand as the
+  owner (idempotent), not a migration; transactions reference them by foreign key and
   take their type (expense, income, credit, transfer) from the category. Categorize by what the
   money was for, not the payment channel: a refund or a friend's repayment is an inflow in the
   original category.
