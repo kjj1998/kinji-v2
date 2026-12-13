@@ -1,55 +1,135 @@
 # The Telegram review bot's webhook Lambda (design.md row 21e). Telegram POSTs updates to its
 # Function URL; cmd/bot checks the secret header, so the URL itself is public (auth NONE),
 # the same as ingest.
-#
-# Follow lambda_ingest.tf for the shape. Name everything kinji-v2-bot so the CI deploy role's
-# kinji-v2-* permissions cover it.
 
-# TODO R21e-T1: SSM parameters. Three aws_ssm_parameter resources, each a SecureString with
-#   value_wo = "placeholder" and value_wo_version = "1", like ssm.tf (keep them here or move
-#   them to ssm.tf, your choice):
-#     - bot_telegram_token: /kinji-v2/bot/telegram-token (the BotFather token)
-#     - bot_webhook_secret: /kinji-v2/bot/webhook-secret (the secret_token given to setWebhook)
-#     - bot_db_url:         /kinji-v2/bot/database-url (pooled URL for the review_bot role)
-#   Real values are set in the console in 21a; they never reach state.
+# --- Secrets: real values are set in the console (21a) and never reach state ---
 
-# TODO R21e-T2: the zip. A data "archive_file" "bot" that zips
-#   lambdas/build/bot/bootstrap into build/bot.zip, like ingest's.
+resource "aws_ssm_parameter" "bot_telegram_token" {
+  name             = "/kinji-v2/bot/telegram-token"
+  description      = "The Telegram bot token from BotFather"
+  type             = "SecureString"
+  value_wo         = "placeholder"
+  value_wo_version = "1"
+}
 
-# TODO R21e-T3: the log group. aws_cloudwatch_log_group "bot" named /aws/lambda/kinji-v2-bot
-#   with 14-day retention.
+resource "aws_ssm_parameter" "bot_webhook_secret" {
+  name             = "/kinji-v2/bot/webhook-secret"
+  description      = "The secret_token given to setWebhook"
+  type             = "SecureString"
+  value_wo         = "placeholder"
+  value_wo_version = "1"
+}
 
-# TODO R21e-T4: the role.
-#   1. A data "aws_iam_policy_document" "bot_assume_role_policy" letting lambda.amazonaws.com
-#      assume the role.
-#   2. aws_iam_role "bot" named kinji-v2-bot with that trust policy, AND
-#      permissions_boundary set to the kinji-v2-lambda-boundary policy ARN (build it from
-#      data.aws_caller_identity.current.account_id, already declared in lambda_sweeper.tf).
-#      Without the boundary the CI deploy role isn't allowed to create the role.
+resource "aws_ssm_parameter" "bot_db_url" {
+  name             = "/kinji-v2/bot/database-url"
+  description      = "The database connection url for the review_bot role"
+  type             = "SecureString"
+  value_wo         = "placeholder"
+  value_wo_version = "1"
+}
 
-# TODO R21e-T5: the role's permissions. A data "aws_iam_policy_document" "bot_access_policy"
-#   with two statements, then an aws_iam_role_policy "bot_permissions" (name
-#   kinji-v2-bot-access) attaching it to the role:
-#     - logs:CreateLogStream and logs:PutLogEvents on the bot log group's ARN + ":*".
-#     - ssm:GetParameter on the three bot parameters' ARNs only (not a wildcard).
-#   Nothing else: no SQS, no other parameters.
+# --- Function ---
 
-# TODO R21e-T6: the function. aws_lambda_function "bot":
-#   - function_name kinji-v2-bot, the role from T4, provided.al2023, handler bootstrap, arm64.
-#   - filename and source_code_hash from the T2 zip.
-#   - timeout 10 and memory_size 128. Stage 1 makes no LLM calls; raise the timeout when
-#     stage 2 adds them (design.md says around 30 s).
-#   - reserved_concurrent_executions 2: one person taps buttons, and it caps Neon connections
-#     at 4 (MaxConns 2 each).
-#   - environment variables TELEGRAM_TOKEN_PARAM, WEBHOOK_SECRET_PARAM and
-#     DATABASE_URL_PARAM, set to the three parameters' names (not their values).
-#   - depends_on the log group and the role policy, like ingest.
+data "archive_file" "bot" {
+  type        = "zip"
+  source_file = "${path.module}/../../lambdas/build/bot/bootstrap"
+  output_path = "${path.module}/build/bot.zip"
+}
 
-# TODO R21e-T7: the public URL, copied from ingest:
-#   1. aws_lambda_function_url "bot" with authorization_type NONE.
-#   2. The two aws_lambda_permission resources ingest has (InvokeFunctionUrl with
-#      function_url_auth_type NONE, and InvokeFunction with invoked_via_function_url true),
-#      pointing at the bot function.
+resource "aws_cloudwatch_log_group" "bot" {
+  name              = "/aws/lambda/kinji-v2-bot"
+  retention_in_days = 14
+}
 
-# TODO R21e-T8: in outputs.tf, add output "bot_url" with the Function URL. 21f passes it to
-#   setWebhook.
+data "aws_iam_policy_document" "bot_assume_role_policy" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    effect  = "Allow"
+
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "bot" {
+  name                 = "kinji-v2-bot"
+  assume_role_policy   = data.aws_iam_policy_document.bot_assume_role_policy.json
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/kinji-v2-lambda-boundary"
+}
+
+# Its logs and its own three parameters. Nothing else: no queues, no other parameters.
+data "aws_iam_policy_document" "bot_access_policy" {
+  statement {
+    effect  = "Allow"
+    actions = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = [
+      "${aws_cloudwatch_log_group.bot.arn}:*",
+    ]
+  }
+
+  statement {
+    effect  = "Allow"
+    actions = ["ssm:GetParameter"]
+    resources = [
+      aws_ssm_parameter.bot_telegram_token.arn,
+      aws_ssm_parameter.bot_webhook_secret.arn,
+      aws_ssm_parameter.bot_db_url.arn,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "bot_permissions" {
+  name   = "kinji-v2-bot-access"
+  role   = aws_iam_role.bot.id
+  policy = data.aws_iam_policy_document.bot_access_policy.json
+}
+
+resource "aws_lambda_function" "bot" {
+  function_name    = "kinji-v2-bot"
+  role             = aws_iam_role.bot.arn
+  runtime          = "provided.al2023"
+  handler          = "bootstrap"
+  architectures    = ["arm64"]
+  filename         = data.archive_file.bot.output_path
+  source_code_hash = data.archive_file.bot.output_base64sha256
+  # Stage 1 makes no LLM calls. Raise to ~30 s when stage 2 adds them (design.md).
+  timeout     = 10
+  memory_size = 128
+  # One person taps buttons. Also caps Neon connections at 4 (MaxConns 2 each).
+  reserved_concurrent_executions = 2
+
+  environment {
+    variables = {
+      TELEGRAM_TOKEN_PARAM = aws_ssm_parameter.bot_telegram_token.name
+      WEBHOOK_SECRET_PARAM = aws_ssm_parameter.bot_webhook_secret.name
+      DATABASE_URL_PARAM   = aws_ssm_parameter.bot_db_url.name
+    }
+  }
+
+  depends_on = [aws_cloudwatch_log_group.bot, aws_iam_role_policy.bot_permissions]
+}
+
+# --- Public URL (Telegram's webhook target) ---
+
+resource "aws_lambda_function_url" "bot" {
+  function_name      = aws_lambda_function.bot.function_name
+  authorization_type = "NONE"
+}
+
+resource "aws_lambda_permission" "bot_url_invoke_url" {
+  function_name          = aws_lambda_function.bot.function_name
+  statement_id           = "AllowPublicFunctionUrl"
+  action                 = "lambda:InvokeFunctionUrl"
+  principal              = "*"
+  function_url_auth_type = "NONE"
+}
+
+resource "aws_lambda_permission" "bot_url_invoke_function" {
+  function_name            = aws_lambda_function.bot.function_name
+  statement_id             = "AllowInvokeViaFunctionUrl"
+  action                   = "lambda:InvokeFunction"
+  principal                = "*"
+  invoked_via_function_url = true
+}

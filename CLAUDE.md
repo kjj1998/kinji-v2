@@ -15,6 +15,7 @@ why, what was rejected, and what is still open. Update it when a decision change
   - `ingest`: Function URL that the iPhone Shortcut calls. Stores raw events.
   - `enrich`: SQS consumer. Parses and categorizes events with an LLM, writes transactions.
   - `sweeper`: EventBridge Scheduler job. Re-queues events stuck in `pending`.
+  - `bot`: Function URL that Telegram calls (webhook). The review bot: `/review`, buttons, `/spend`.
 - **Queue:** SQS standard queue with a dead-letter queue.
 - **Database:** Postgres on Neon (free plan, `ap-southeast-1`). Use the pooled connection string.
 - **Infra:** Terraform. AWS region `ap-southeast-1`. S3 state backend with `use_lockfile`.
@@ -28,6 +29,7 @@ why, what was rejected, and what is still open. Update it when a decision change
   cmd/ingest    Function URL handler
   cmd/enrich    SQS consumer
   cmd/sweeper   re-queues stuck events
+  cmd/bot       Telegram review bot webhook
   cmd/mint-token  CLI that creates a user and prints an ingest token (bootstrap, until the web app exists)
   internal/     sqlc-generated DB code, event types, LLM client, shared logic
 /db/migrations  SQL migrations: the single source of truth for the schema
@@ -57,7 +59,7 @@ terraform -chdir=infra/bootstrap apply
 Needs `infra/bootstrap/terraform.tfvars` (gitignored) with `alert_email`. Backend blocks only
 take literals, so the bucket name is hardcoded in `versions.tf`.
 
-**`/infra/main`** (app infrastructure: SSM parameters, the ingest, enrich and sweeper Lambdas, the sweeper's schedule, the enrich SQS queue and DLQ; state key
+**`/infra/main`** (app infrastructure: SSM parameters, the ingest, enrich, sweeper and bot Lambdas, the sweeper's schedule, the enrich SQS queue and DLQ; state key
 `main/terraform.tfstate`):
 
 ```sh
@@ -79,6 +81,7 @@ sqlc generate                    # after changing db/migrations or internal/db/q
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/ingest/bootstrap ./cmd/ingest
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/enrich/bootstrap ./cmd/enrich
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/sweeper/bootstrap ./cmd/sweeper
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/bot/bootstrap ./cmd/bot
 ```
 
 Each Lambda builds to its own folder, `lambdas/build/<name>/bootstrap` (swap `ingest` for the

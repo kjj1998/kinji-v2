@@ -103,7 +103,7 @@ jobs:
           GOARCH: arm64
           CGO_ENABLED: "0"
         run: |
-          for name in ingest enrich sweeper; do
+          for name in ingest enrich sweeper bot; do
             go build -trimpath -tags lambda.norpc -o "build/$name/bootstrap" "./cmd/$name"
           done
 
