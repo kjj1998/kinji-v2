@@ -272,11 +272,9 @@ resource "aws_iam_policy" "lambda_boundary" {
   policy      = data.aws_iam_policy_document.lambda_boundary.json
 }
 
-# NEXT (D3), in infra/main: add to each of the four aws_iam_role resources (ingest, enrich,
-# sweeper, sweeper-scheduler):
+# Every aws_iam_role in infra/main sets (applied to the first four from the laptop, 2026-12-13):
 #   permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/kinji-v2-lambda-boundary"
-# Apply that from the laptop BEFORE the first CI apply: the deploy role can't change a role that
-# has no boundary. Then check enrich and the sweeper still work.
+# A new role without it fails in CI: the deploy role may only create roles that carry it.
 
 # --- Trust: only the approved apply job ---
 

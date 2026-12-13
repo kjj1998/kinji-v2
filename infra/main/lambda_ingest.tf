@@ -22,8 +22,9 @@ data "aws_iam_policy_document" "ingest_assume_role_policy" {
 }
 
 resource "aws_iam_role" "ingest" {
-  name               = "kinji-v2-ingest"
-  assume_role_policy = data.aws_iam_policy_document.ingest_assume_role_policy.json
+  name                 = "kinji-v2-ingest"
+  assume_role_policy   = data.aws_iam_policy_document.ingest_assume_role_policy.json
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/kinji-v2-lambda-boundary"
 }
 
 data "aws_iam_policy_document" "ingest_access_policy" {

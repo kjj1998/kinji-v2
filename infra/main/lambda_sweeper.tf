@@ -37,8 +37,9 @@ data "aws_iam_policy_document" "sweeper_assume_role_policy" {
 }
 
 resource "aws_iam_role" "sweeper" {
-  name               = "kinji-v2-sweeper"
-  assume_role_policy = data.aws_iam_policy_document.sweeper_assume_role_policy.json
+  name                 = "kinji-v2-sweeper"
+  assume_role_policy   = data.aws_iam_policy_document.sweeper_assume_role_policy.json
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/kinji-v2-lambda-boundary"
 }
 
 data "aws_iam_policy_document" "sweeper_access_policy" {
@@ -124,8 +125,9 @@ data "aws_iam_policy_document" "sweeper_scheduler_assume_role_policy" {
 }
 
 resource "aws_iam_role" "sweeper_scheduler" {
-  name               = "kinji-v2-sweeper-scheduler"
-  assume_role_policy = data.aws_iam_policy_document.sweeper_scheduler_assume_role_policy.json
+  name                 = "kinji-v2-sweeper-scheduler"
+  assume_role_policy   = data.aws_iam_policy_document.sweeper_scheduler_assume_role_policy.json
+  permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/kinji-v2-lambda-boundary"
 }
 
 data "aws_iam_policy_document" "sweeper_scheduler_policy" {
