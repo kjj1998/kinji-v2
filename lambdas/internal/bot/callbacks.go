@@ -79,18 +79,6 @@ func (c callback) encode() (string, error) {
 // parseCallback is the inverse of encode. Data comes from Telegram, so treat it as
 // untrusted: anything that isn't exactly one of the formats is errBadCallback.
 func parseCallback(data string) (callback, error) {
-	// TODO R21c-C4: "m" alone is {Action: actMore}.
-	// TODO R21c-C5: otherwise cut the action off with strings.Cut(data, ":"). No ":" is
-	//   errBadCallback.
-	// TODO R21c-C6: the next 36 bytes are the UUID; uuid.Parse them (its error means
-	//   errBadCallback). For a and c, nothing may follow.
-	// TODO R21c-C7: s needs ":" + a non-empty category after the UUID.
-	// TODO R21c-C8: r needs ":" + category + ":y" or ":n". Take the flag from the end
-	//   (strings.CutSuffix) so the category is whatever sits between.
-	// TODO R21c-C9: an unknown action is errBadCallback. Wrap errBadCallback with %w
-	//   everywhere so the handler can errors.Is it, but don't echo data into logs at
-	//   length: it's attacker-controlled (truncate or just log len(data)).
-
 	if data == actMore {
 		return callback{Action: actMore}, nil
 	}
@@ -206,7 +194,7 @@ func rememberKeyboard(txnID uuid.UUID, category string) (*telegram.InlineKeyboar
 	}, nil
 }
 
-// moreKeyboard is the single [More] button under the /review header when HasMore is true.
+// moreKeyboard is the single [More] button under the /review footer when HasMore is true.
 func moreKeyboard() *telegram.InlineKeyboardMarkup {
 	return &telegram.InlineKeyboardMarkup{
 		InlineKeyboard: [][]telegram.InlineKeyboardButton{{{Text: "More", CallbackData: actMore}}},
