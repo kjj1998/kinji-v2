@@ -8,7 +8,7 @@ import (
 
 // PromptVersion identifies the wording of the prompt and the schema descriptions. Change it
 // whenever either changes, so eval results can be traced to the prompt that produced them.
-const PromptVersion = "2026-11-15"
+const PromptVersion = "2026-12-14"
 
 // sgt is Singapore time. A fixed zone rather than time.LoadLocation: Singapore has no daylight
 // saving, and it avoids depending on time zone data in the Lambda image.

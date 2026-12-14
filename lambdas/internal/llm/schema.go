@@ -12,7 +12,7 @@ const (
 	descDirection   = "outflow if money left the user (purchase, bill payment, transfer sent); inflow if money came in (refund, transfer received)."
 	descAmount      = "The number only, exactly as written in the message, without currency code or symbol, e.g. 93.46 from 'SGD 93.46'. Empty string if the message has no amount."
 	descCurrency    = "3-letter ISO 4217 code of the amount, e.g. SGD, USD."
-	descCard        = "Last four digits of the card used, e.g. 1234; null if no card is named."
+	descCard        = "Last four digits of the card used, e.g. 1234; null if no card is named. A bank account number (e.g. 'Account (-123456)') is not a card: use null."
 	descDate        = "The date written in the message, converted to YYYY-MM-DD; null if the message has no date."
 	descMerchantRaw = "The merchant or counterparty name exactly as written in the message, e.g. SHOPEE SG MP; null if none is named."
 	descMerchant    = "A clean, readable name for the merchant or counterparty, e.g. Shopee for SHOPEE SG MP; null if none is named."
