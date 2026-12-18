@@ -1,6 +1,6 @@
-# The Telegram review bot's webhook Lambda (design.md row 21e). Telegram POSTs updates to its
+# The Telegram review bot's Lambda (design.md rows 21e and 22). Telegram POSTs updates to its
 # Function URL; cmd/bot checks the secret header, so the URL itself is public (auth NONE),
-# the same as ingest.
+# the same as ingest. It also consumes the review-alerts queue that enrich sends to.
 
 # --- Secrets: real values are set in the console (21a) and never reach state ---
 
@@ -59,7 +59,7 @@ resource "aws_iam_role" "bot" {
   permissions_boundary = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/kinji-v2-lambda-boundary"
 }
 
-# Its logs and its own three parameters. Nothing else: no queues, no other parameters.
+# Its logs, its own three parameters and reading the review-alerts queue. Nothing else.
 data "aws_iam_policy_document" "bot_access_policy" {
   statement {
     effect  = "Allow"
@@ -77,6 +77,12 @@ data "aws_iam_policy_document" "bot_access_policy" {
       aws_ssm_parameter.bot_webhook_secret.arn,
       aws_ssm_parameter.bot_db_url.arn,
     ]
+  }
+
+  statement {
+    effect    = "Allow"
+    actions   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
+    resources = [aws_sqs_queue.review_alerts.arn]
   }
 }
 
@@ -97,8 +103,9 @@ resource "aws_lambda_function" "bot" {
   # Stage 1 makes no LLM calls. Raise to ~30 s when stage 2 adds them (design.md).
   timeout     = 10
   memory_size = 128
-  # One person taps buttons. Also caps Neon connections at 4 (MaxConns 2 each).
-  reserved_concurrent_executions = 2
+  # One person taps buttons; alerts use at most 2 (see bot_alerts), so one slot is always
+  # left for webhook taps. Also caps Neon connections at 6 (MaxConns 2 each).
+  reserved_concurrent_executions = 3
 
   environment {
     variables = {
@@ -132,4 +139,18 @@ resource "aws_lambda_permission" "bot_url_invoke_function" {
   action                   = "lambda:InvokeFunction"
   principal                = "*"
   invoked_via_function_url = true
+}
+
+# --- Review alerts trigger (design.md row 22) ---
+
+resource "aws_lambda_event_source_mapping" "bot_alerts" {
+  event_source_arn        = aws_sqs_queue.review_alerts.arn
+  function_name           = aws_lambda_function.bot.arn
+  batch_size              = 5
+  function_response_types = ["ReportBatchItemFailures"]
+  scaling_config {
+    maximum_concurrency = 2 # the lowest SQS allows
+  }
+
+  depends_on = [aws_iam_role_policy.bot_permissions]
 }

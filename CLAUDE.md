@@ -16,7 +16,10 @@ why, what was rejected, and what is still open. Update it when a decision change
   - `enrich`: SQS consumer. Parses and categorizes events with an LLM, writes transactions.
   - `sweeper`: EventBridge Scheduler job. Re-queues events stuck in `pending`.
   - `bot`: Function URL that Telegram calls (webhook). The review bot: `/review`, buttons, `/spend`.
-- **Queue:** SQS standard queue with a dead-letter queue.
+    Also consumes the review-alerts queue: enrich sends one alert per `needs_review` transaction,
+    and the bot sends its card.
+- **Queues:** SQS standard queues, each with a dead-letter queue: `enrich` (capture events) and
+  `review-alerts` (enrich to the bot).
 - **Database:** Postgres on Neon (free plan, `ap-southeast-1`). Use the pooled connection string.
 - **Infra:** Terraform. AWS region `ap-southeast-1`. S3 state backend with `use_lockfile`.
 - **CI/CD:** GitHub Actions, authenticating to AWS through GitHub OIDC (no long-lived AWS keys).
@@ -60,7 +63,7 @@ terraform -chdir=infra/bootstrap apply
 Needs `infra/bootstrap/terraform.tfvars` (gitignored) with `alert_email`. Backend blocks only
 take literals, so the bucket name is hardcoded in `versions.tf`.
 
-**`/infra/main`** (app infrastructure: SSM parameters, the ingest, enrich, sweeper and bot Lambdas, the sweeper's schedule, the enrich SQS queue and DLQ; state key
+**`/infra/main`** (app infrastructure: SSM parameters, the ingest, enrich, sweeper and bot Lambdas, the sweeper's schedule, the enrich and review-alerts SQS queues and DLQs; state key
 `main/terraform.tfstate`):
 
 ```sh

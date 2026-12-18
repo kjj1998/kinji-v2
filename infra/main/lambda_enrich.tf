@@ -63,6 +63,13 @@ data "aws_iam_policy_document" "enrich_access_policy" {
       aws_sqs_queue.enrich.arn
     ]
   }
+
+  # Review alerts for the bot (design.md row 22): send only.
+  statement {
+    effect    = "Allow"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.review_alerts.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "enrich_permissions" {
@@ -89,6 +96,8 @@ resource "aws_lambda_function" "enrich" {
       LLM_MODEL          = local.enrich_llm_model
       LLM_API_KEY_PARAM  = aws_ssm_parameter.enrich_llm_api_key.name
       DATABASE_URL_PARAM = aws_ssm_parameter.enrich_db_url.name
+      # cmd/enrich fails init without it.
+      REVIEW_ALERTS_QUEUE_URL = aws_sqs_queue.review_alerts.url
     }
   }
 
