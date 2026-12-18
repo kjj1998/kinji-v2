@@ -159,9 +159,18 @@ type fakeSender struct {
 	answers []answer
 	editErr error
 	nextID  int64
+
+	// sendErrs fails SendMessage on the given calls, counted from 1. A failed send is not
+	// added to sent.
+	sendErrs  map[int]error
+	sendCalls int
 }
 
 func (f *fakeSender) SendMessage(_ context.Context, chatID int64, text string, markup *telegram.InlineKeyboardMarkup) (int64, error) {
+	f.sendCalls++
+	if err := f.sendErrs[f.sendCalls]; err != nil {
+		return 0, err
+	}
 	f.sent = append(f.sent, sentMessage{chatID, text, markup})
 	f.nextID++
 	return 100 + f.nextID, nil
@@ -177,10 +186,26 @@ func (f *fakeSender) AnswerCallbackQuery(_ context.Context, callbackQueryID, tex
 	return nil
 }
 
+// fakeLinks is telegram_links. ids maps Telegram user ID -> kinji user ID (the webhook's
+// lookup); chats maps the other way (the alert handler's lookup). err fails both.
 type fakeLinks struct {
-	ids   map[int64]uuid.UUID
-	err   error
-	calls int
+	ids       map[int64]uuid.UUID
+	chats     map[uuid.UUID]int64
+	err       error
+	calls     int // GetUserIDByTelegramID calls
+	chatCalls int // GetTelegramIDByUserID calls
+}
+
+func (f *fakeLinks) GetTelegramIDByUserID(_ context.Context, userID uuid.UUID) (int64, error) {
+	f.chatCalls++
+	if f.err != nil {
+		return 0, f.err
+	}
+	id, ok := f.chats[userID]
+	if !ok {
+		return 0, pgx.ErrNoRows
+	}
+	return id, nil
 }
 
 func (f *fakeLinks) GetUserIDByTelegramID(_ context.Context, telegramUserID int64) (uuid.UUID, error) {

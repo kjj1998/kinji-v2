@@ -9,3 +9,8 @@ VALUES (
 SELECT user_id 
 FROM telegram_links
 WHERE telegram_user_id = sqlc.arg(telegram_user_id);
+
+-- name: GetTelegramIDByUserID :one
+SELECT telegram_user_id
+FROM telegram_links
+WHERE user_id = sqlc.arg(user_id);

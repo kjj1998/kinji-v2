@@ -45,6 +45,7 @@ type Sender interface {
 // Links finds the kinji user a Telegram account is linked to (telegram_links).
 type Links interface {
 	GetUserIDByTelegramID(ctx context.Context, telegramUserID int64) (uuid.UUID, error)
+	GetTelegramIDByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
 }
 
 // Fails to compile if a signature drifts.

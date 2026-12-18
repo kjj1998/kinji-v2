@@ -11,6 +11,19 @@ import (
 	"github.com/google/uuid"
 )
 
+const getTelegramIDByUserID = `-- name: GetTelegramIDByUserID :one
+SELECT telegram_user_id
+FROM telegram_links
+WHERE user_id = $1
+`
+
+func (q *Queries) GetTelegramIDByUserID(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, getTelegramIDByUserID, userID)
+	var telegram_user_id int64
+	err := row.Scan(&telegram_user_id)
+	return telegram_user_id, err
+}
+
 const getUserIDByTelegramID = `-- name: GetUserIDByTelegramID :one
 SELECT user_id 
 FROM telegram_links
