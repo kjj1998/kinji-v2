@@ -157,6 +157,38 @@ func (q *Queries) ListCategoryNames(ctx context.Context) ([]ListCategoryNamesRow
 	return items, nil
 }
 
+const listExpenseCategories = `-- name: ListExpenseCategories :many
+SELECT name, description 
+FROM categories 
+WHERE type = 'expense' 
+ORDER BY name
+`
+
+type ListExpenseCategoriesRow struct {
+	Name        string
+	Description string
+}
+
+func (q *Queries) ListExpenseCategories(ctx context.Context) ([]ListExpenseCategoriesRow, error) {
+	rows, err := q.db.Query(ctx, listExpenseCategories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExpenseCategoriesRow
+	for rows.Next() {
+		var i ListExpenseCategoriesRow
+		if err := rows.Scan(&i.Name, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingReviews = `-- name: ListPendingReviews :many
 SELECT id, occurred_at, merchant_raw, merchant, amount_cents, currency, direction,
        category, card, confidence, notes
@@ -301,13 +333,15 @@ func (q *Queries) SpendingByCategory(ctx context.Context, arg SpendingByCategory
 const spendingTotal = `-- name: SpendingTotal :many
 SELECT t.currency,
        SUM(CASE t.direction WHEN 'outflow' THEN t.amount_cents
-                            ELSE -t.amount_cents END)::bigint AS total_cents
+                            ELSE -t.amount_cents END)::bigint AS total_cents,
+       count(*) AS txn_count
 FROM transactions t
 JOIN categories c ON c.name = t.category AND c.type = 'expense'
 WHERE t.user_id = $1
     AND t.occurred_at >= $2
     AND t.occurred_at <  $3
     AND ($4::text IS NULL OR t.category = $4)
+    AND ($5::text IS NULL OR t.merchant ILIKE '%' || $5 || '%' ESCAPE '\')
 GROUP BY t.currency
 ORDER BY t.currency
 `
@@ -317,11 +351,13 @@ type SpendingTotalParams struct {
 	StartAt  time.Time
 	EndAt    time.Time
 	Category pgtype.Text
+	Merchant pgtype.Text
 }
 
 type SpendingTotalRow struct {
 	Currency   string
 	TotalCents int64
+	TxnCount   int64
 }
 
 func (q *Queries) SpendingTotal(ctx context.Context, arg SpendingTotalParams) ([]SpendingTotalRow, error) {
@@ -330,6 +366,7 @@ func (q *Queries) SpendingTotal(ctx context.Context, arg SpendingTotalParams) ([
 		arg.StartAt,
 		arg.EndAt,
 		arg.Category,
+		arg.Merchant,
 	)
 	if err != nil {
 		return nil, err
@@ -338,7 +375,74 @@ func (q *Queries) SpendingTotal(ctx context.Context, arg SpendingTotalParams) ([
 	var items []SpendingTotalRow
 	for rows.Next() {
 		var i SpendingTotalRow
-		if err := rows.Scan(&i.Currency, &i.TotalCents); err != nil {
+		if err := rows.Scan(&i.Currency, &i.TotalCents, &i.TxnCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const topTransactions = `-- name: TopTransactions :many
+SELECT t.id, t.occurred_at, t.merchant, t.amount_cents, t.currency, t.category
+FROM transactions t
+JOIN categories c ON c.name = t.category AND c.type = 'expense'
+WHERE t.user_id = $1
+    AND t.occurred_at >= $2
+    AND t.occurred_at <  $3
+    AND ($4::text IS NULL OR t.category = $4)
+    AND ($5::text IS NULL OR t.merchant ILIKE '%' || $5 || '%' ESCAPE '\')
+    AND t.direction = 'outflow'
+ORDER BY CASE WHEN $6::bool THEN -t.amount_cents ELSE t.amount_cents END, t.occurred_at, t.id LIMIT $7
+`
+
+type TopTransactionsParams struct {
+	UserID   uuid.UUID
+	StartAt  time.Time
+	EndAt    time.Time
+	Category pgtype.Text
+	Merchant pgtype.Text
+	Highest  bool
+	RowLimit int32
+}
+
+type TopTransactionsRow struct {
+	ID          uuid.UUID
+	OccurredAt  time.Time
+	Merchant    pgtype.Text
+	AmountCents int64
+	Currency    string
+	Category    pgtype.Text
+}
+
+func (q *Queries) TopTransactions(ctx context.Context, arg TopTransactionsParams) ([]TopTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, topTransactions,
+		arg.UserID,
+		arg.StartAt,
+		arg.EndAt,
+		arg.Category,
+		arg.Merchant,
+		arg.Highest,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TopTransactionsRow
+	for rows.Next() {
+		var i TopTransactionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.Merchant,
+			&i.AmountCents,
+			&i.Currency,
+			&i.Category,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

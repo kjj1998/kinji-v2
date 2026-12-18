@@ -1,6 +1,9 @@
 package review
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // sgt is Singapore time. A fixed +08:00 zone (Singapore has no daylight saving), not
 // time.LoadLocation("Asia/Singapore"): provided.al2023 may not ship tzdata, and a fixed
@@ -38,5 +41,38 @@ func LastMonth(now time.Time) Period {
 	return monthPeriod(now, -1)
 }
 
-// TODO R20d-P3 (later, stage 2): DayPeriod, WeekPeriod, or a Period from two SGT dates
-//   for the query spec's start/end. Add when row 23 needs them, not now.
+// PeriodFromDates is the SGT dates start to end, both included, e.g. ("2026-11-01",
+// "2026-11-30") is [31 Oct 16:00 UTC, 30 Nov 16:00 UTC). For the bot's query spec (row 23).
+// Errors never include the input strings: they came from the LLM.
+func PeriodFromDates(start, end string) (Period, error) {
+	startDate, err := time.ParseInLocation("2006-01-02", start, sgt)
+	if err != nil {
+		return Period{}, errors.New("bad start date")
+	}
+	endDate, err := time.ParseInLocation("2006-01-02", end, sgt)
+	if err != nil {
+		return Period{}, errors.New("bad end date")
+	}
+
+	if startDate.After(endDate) {
+		return Period{}, errors.New("start after end")
+	}
+	exclusiveEnd := endDate.AddDate(0, 0, 1)
+
+	return Period{Start: startDate.UTC(), End: exclusiveEnd.UTC(), Label: dateRangeLabel(startDate, endDate)}, nil
+}
+
+// dateRangeLabel renders an inclusive SGT date range for the bot's reply header.
+func dateRangeLabel(start, end time.Time) string {
+	if start.Day() == end.Day() && start.Month() == end.Month() && start.Year() == end.Year() {
+		return start.Format("2 Jan 2006")
+	}
+	if start.Month() == end.Month() && start.Year() == end.Year() {
+		return start.Format("2") + "–" + end.Format("2 Jan 2006") // "1–30 Nov 2026"
+	}
+	if start.Year() == end.Year() {
+		return start.Format("2 Jan") + " – " + end.Format("2 Jan 2006")
+	}
+
+	return start.Format("2 Jan 2006") + " – " + end.Format("2 Jan 2006")
+}

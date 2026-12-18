@@ -1,6 +1,7 @@
 package review
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -138,5 +139,103 @@ func TestMonthPeriodsAreContiguous(t *testing.T) {
 		if p.End != next.Start {
 			t.Errorf("offset %d: End %v != next Start %v", offset, p.End, next.Start)
 		}
+	}
+}
+
+func TestPeriodFromDates(t *testing.T) {
+	tests := []struct {
+		name       string
+		start, end string
+		wantStart  time.Time
+		wantEnd    time.Time
+		wantLabel  string
+	}{
+		{
+			// The end runs to midnight SGT after 30 Nov, so 30 Nov 23:30 SGT is inside.
+			name: "whole month", start: "2026-11-01", end: "2026-11-30",
+			wantStart: utc(2026, 10, 31, 16, 0), wantEnd: utc(2026, 11, 30, 16, 0),
+			wantLabel: "1–30 Nov 2026",
+		},
+		{
+			name: "one day", start: "2026-12-18", end: "2026-12-18",
+			wantStart: utc(2026, 12, 17, 16, 0), wantEnd: utc(2026, 12, 18, 16, 0),
+			wantLabel: "18 Dec 2026",
+		},
+		{
+			name: "same year", start: "2026-10-01", end: "2026-12-18",
+			wantStart: utc(2026, 9, 30, 16, 0), wantEnd: utc(2026, 12, 18, 16, 0),
+			wantLabel: "1 Oct – 18 Dec 2026",
+		},
+		{
+			name: "across years", start: "2025-12-15", end: "2026-01-18",
+			wantStart: utc(2025, 12, 14, 16, 0), wantEnd: utc(2026, 1, 18, 16, 0),
+			wantLabel: "15 Dec 2025 – 18 Jan 2026",
+		},
+		{
+			// AddDate rolls 31 Dec over into the next year.
+			name: "ends on 31 Dec", start: "2026-01-01", end: "2026-12-31",
+			wantStart: utc(2025, 12, 31, 16, 0), wantEnd: utc(2026, 12, 31, 16, 0),
+			wantLabel: "1 Jan – 31 Dec 2026",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := PeriodFromDates(tt.start, tt.end)
+			if err != nil {
+				t.Fatalf("PeriodFromDates(%q, %q): %v", tt.start, tt.end, err)
+			}
+			if !got.Start.Equal(tt.wantStart) || !got.End.Equal(tt.wantEnd) {
+				t.Errorf("range = [%v, %v), want [%v, %v)", got.Start, got.End, tt.wantStart, tt.wantEnd)
+			}
+			if got.Start.Location() != time.UTC || got.End.Location() != time.UTC {
+				t.Errorf("locations %v, %v; want UTC", got.Start.Location(), got.End.Location())
+			}
+			if got.Label != tt.wantLabel {
+				t.Errorf("Label = %q, want %q", got.Label, tt.wantLabel)
+			}
+		})
+	}
+}
+
+func TestPeriodFromDatesLastMinuteIncluded(t *testing.T) {
+	p, err := PeriodFromDates("2026-11-01", "2026-11-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastMinute := time.Date(2026, 11, 30, 23, 59, 0, 0, sgt)
+	nextDay := time.Date(2026, 12, 1, 0, 0, 0, 0, sgt)
+
+	if lastMinute.Before(p.Start) || !lastMinute.Before(p.End) {
+		t.Errorf("30 Nov 23:59 SGT is outside [%v, %v)", p.Start, p.End)
+	}
+	if nextDay.Before(p.End) {
+		t.Errorf("1 Dec 00:00 SGT is inside [%v, %v)", p.Start, p.End)
+	}
+}
+
+func TestPeriodFromDatesErrors(t *testing.T) {
+	tests := []struct{ name, start, end string }{
+		{"start after end", "2026-12-18", "2026-12-01"},
+		{"month 13", "2026-13-01", "2026-13-02"},
+		{"empty start", "", "2026-12-01"},
+		{"empty end", "2026-12-01", ""},
+		{"wrong layout", "18/12/2026", "2026-12-18"},
+		{"day 31 in a 30-day month", "2026-11-31", "2026-12-01"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := PeriodFromDates(tt.start, tt.end)
+			if err == nil {
+				t.Fatalf("PeriodFromDates(%q, %q) = nil error, want one", tt.start, tt.end)
+			}
+			// The inputs come from the LLM and the error is logged: it must not echo them.
+			for _, in := range []string{tt.start, tt.end} {
+				if in != "" && strings.Contains(err.Error(), in) {
+					t.Errorf("error %q contains the input %q", err, in)
+				}
+			}
+		})
 	}
 }

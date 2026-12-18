@@ -66,13 +66,32 @@ ORDER BY t.currency, total_cents DESC;
 -- name: SpendingTotal :many
 SELECT t.currency,
        SUM(CASE t.direction WHEN 'outflow' THEN t.amount_cents
-                            ELSE -t.amount_cents END)::bigint AS total_cents
+                            ELSE -t.amount_cents END)::bigint AS total_cents,
+       count(*) AS txn_count
 FROM transactions t
 JOIN categories c ON c.name = t.category AND c.type = 'expense'
 WHERE t.user_id = sqlc.arg(user_id)
     AND t.occurred_at >= sqlc.arg(start_at)
     AND t.occurred_at <  sqlc.arg(end_at)
     AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
+    AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
 GROUP BY t.currency
 ORDER BY t.currency;
 
+-- name: TopTransactions :many
+SELECT t.id, t.occurred_at, t.merchant, t.amount_cents, t.currency, t.category
+FROM transactions t
+JOIN categories c ON c.name = t.category AND c.type = 'expense'
+WHERE t.user_id = sqlc.arg(user_id)
+    AND t.occurred_at >= sqlc.arg(start_at)
+    AND t.occurred_at <  sqlc.arg(end_at)
+    AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
+    AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
+    AND t.direction = 'outflow'
+ORDER BY CASE WHEN sqlc.arg(highest)::bool THEN -t.amount_cents ELSE t.amount_cents END, t.occurred_at, t.id LIMIT sqlc.arg(row_limit);
+
+-- name: ListExpenseCategories :many
+SELECT name, description 
+FROM categories 
+WHERE type = 'expense' 
+ORDER BY name;

@@ -40,6 +40,9 @@ type fakeStore struct {
 	spendingArgs []db.SpendingByCategoryParams
 	totalArgs    []db.SpendingTotalParams
 	countArgs    []db.CountPendingReviewsParams
+	expenseCats  []db.ListExpenseCategoriesRow
+	topRows      []db.TopTransactionsRow
+	topArgs      []db.TopTransactionsParams
 	fail         map[string]error
 	calls        []string
 	committed    int
@@ -213,6 +216,23 @@ func (s *fakeStore) SpendingTotal(ctx context.Context, arg db.SpendingTotalParam
 		return nil, err
 	}
 	return slices.Clone(s.totals), nil
+}
+
+func (s *fakeStore) ListExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error) {
+	if err := s.hit("ListExpenseCategories"); err != nil {
+		return nil, err
+	}
+	return slices.Clone(s.expenseCats), nil
+}
+
+// TopTransactions records its params and returns topRows as set by the test; the SQL's
+// filtering and ordering run in Postgres, not here.
+func (s *fakeStore) TopTransactions(ctx context.Context, arg db.TopTransactionsParams) ([]db.TopTransactionsRow, error) {
+	s.topArgs = append(s.topArgs, arg)
+	if err := s.hit("TopTransactions"); err != nil {
+		return nil, err
+	}
+	return slices.Clone(s.topRows), nil
 }
 
 func (s *fakeStore) InTx(ctx context.Context, fn func(TxQueries) error) error {
