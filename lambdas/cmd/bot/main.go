@@ -1,4 +1,4 @@
-// Command bot is the Telegram review bot's webhook Lambda (design.md row 21d). It wires up
+// Command bot is the Telegram review bot's webhook and the review-alerts consumer Lambda (design.md row 21d). It wires up
 // dependencies once per cold start; the update handling lives in internal/bot.
 package main
 
@@ -44,7 +44,7 @@ func main() {
 	}
 
 	// Starts the lambda
-	lambda.Start(h.Handle)
+	lambda.Start(h.Invoke)
 }
 
 // setup builds the handler and its dependencies. Every error it returns is safe to log: it
