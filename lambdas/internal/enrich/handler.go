@@ -48,11 +48,18 @@ type TxQueries interface {
 	MarkEventDiscarded(ctx context.Context, arg db.MarkEventDiscardedParams) error
 }
 
+// Alerter tells the bot a transaction needs review (design.md row 22). Best effort: process
+// logs a failure and carries on. *queue.SqsQueue satisfies it.
+type Alerter interface {
+	SendReviewAlert(ctx context.Context, userID, txnID uuid.UUID) error
+}
+
 // The generated queries must keep satisfying both interfaces; this fails to compile if a
 // `sqlc generate` changes a signature.
 var (
 	_ Queries   = (*db.Queries)(nil)
 	_ TxQueries = (*db.Queries)(nil)
+	_ Alerter   = (*queue.SqsQueue)(nil)
 )
 
 // Store is everything the handler needs from Postgres. InTx runs fn in one transaction:
@@ -66,6 +73,7 @@ type Store interface {
 type Handler struct {
 	Store     Store
 	Extractor llm.Extractor
+	Alerts    Alerter
 	Log       *slog.Logger
 }
 
@@ -193,6 +201,8 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 		}
 	}
 
+	var alertTxnID uuid.UUID
+
 	err = h.Store.InTx(ctx, func(q TxQueries) error {
 		status, err := q.LockCaptureEvent(ctx, id)
 		if err != nil {
@@ -216,7 +226,8 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 			return nil
 		}
 
-		txnID, err := q.InsertTransaction(ctx, insertParams(ev.UserID, out))
+		params := insertParams(ev.UserID, out)
+		txnID, err := q.InsertTransaction(ctx, params)
 		if err != nil {
 			return fmt.Errorf("insert transaction: %w", err)
 		}
@@ -253,6 +264,10 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 			return fmt.Errorf("mark event done: %w", err)
 		}
 
+		if params.Status == "needs_review" {
+			alertTxnID = txnID
+		}
+
 		return nil
 	})
 
@@ -277,6 +292,13 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 		"source", ev.Source, "outcome", outcomeToLog,
 		"problems", len(out.Problems), "attempts", attempts,
 	)
+
+	if alertTxnID != uuid.Nil {
+		err := h.Alerts.SendReviewAlert(ctx, ev.UserID, alertTxnID)
+		if err != nil {
+			h.Log.WarnContext(ctx, "review alert failed", "event_id", id, "transaction_id", alertTxnID, "err", err)
+		}
+	}
 
 	return nil
 }

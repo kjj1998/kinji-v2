@@ -21,7 +21,19 @@ type SqsQueue struct {
 // SendEvent sends one event ID, giving up after 2 s so a slow SQS call can't eat the
 // caller's time budget.
 func (q *SqsQueue) SendEvent(ctx context.Context, id uuid.UUID) error {
-	body, err := json.Marshal(EventMessage{EventID: id})
+
+	return q.send(ctx, EventMessage{EventID: id})
+}
+
+// SendReviewAlert sends one ReviewAlert to the review-alerts queue, with the same 2 s limit
+// as SendEvent.
+func (q *SqsQueue) SendReviewAlert(ctx context.Context, userID, txnID uuid.UUID) error {
+
+	return q.send(ctx, ReviewAlert{UserID: userID, TransactionID: txnID})
+}
+
+func (q *SqsQueue) send(ctx context.Context, v any) error {
+	body, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
 	}

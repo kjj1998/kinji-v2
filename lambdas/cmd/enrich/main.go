@@ -13,19 +13,22 @@ import (
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/enrich"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/llm/openaicompat"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/queue"
 )
 
 // Environment variables, set by infra/main/lambda_enrich.tf. The *_PARAM ones hold the NAME
 // of an SSM parameter, never the secret itself, so secrets stay out of the Lambda config.
 const (
-	envLLMBaseURL     = "LLM_BASE_URL"       // e.g. https://api.anthropic.com/v1/ (must end in "/")
-	envLLMModel       = "LLM_MODEL"          // e.g. claude-haiku-5-5
-	envLLMAPIKeyParam = "LLM_API_KEY_PARAM"  // /kinji-v2/enrich/llm-api-key
-	envDBURLParam     = "DATABASE_URL_PARAM" // /kinji-v2/enrich/database-url
+	envLLMBaseURL     = "LLM_BASE_URL"            // e.g. https://api.anthropic.com/v1/ (must end in "/")
+	envLLMModel       = "LLM_MODEL"               // e.g. claude-haiku-5-5
+	envLLMAPIKeyParam = "LLM_API_KEY_PARAM"       // /kinji-v2/enrich/llm-api-key
+	envDBURLParam     = "DATABASE_URL_PARAM"      // /kinji-v2/enrich/database-url
+	envAlertsQueueURL = "REVIEW_ALERTS_QUEUE_URL" // the kinji-v2-review-alerts queue (row 22)
 )
 
 func main() {
@@ -57,12 +60,16 @@ func setup(ctx context.Context, logger *slog.Logger) (*enrich.Handler, error) {
 
 	baseURL := os.Getenv(envLLMBaseURL)
 	model := os.Getenv(envLLMModel)
+	alertsQueueURL := os.Getenv(envAlertsQueueURL)
 
 	if baseURL == "" {
 		return nil, fmt.Errorf("%s is not set", envLLMBaseURL)
 	}
 	if model == "" {
 		return nil, fmt.Errorf("%s is not set", envLLMModel)
+	}
+	if alertsQueueURL == "" {
+		return nil, fmt.Errorf("%s is not set", envAlertsQueueURL)
 	}
 
 	ssmClient := ssm.NewFromConfig(cfg)
@@ -87,6 +94,8 @@ func setup(ctx context.Context, logger *slog.Logger) (*enrich.Handler, error) {
 		return nil, fmt.Errorf("create llm client: %w", err)
 	}
 
+	alertsQueue := &queue.SqsQueue{Client: sqs.NewFromConfig(cfg), Url: alertsQueueURL}
+
 	// Set up the database pool
 	pool, err := newPool(ctx, dbURL)
 	if err != nil {
@@ -97,6 +106,7 @@ func setup(ctx context.Context, logger *slog.Logger) (*enrich.Handler, error) {
 		Store:     newPgStore(pool),
 		Extractor: extractor,
 		Log:       logger,
+		Alerts:    alertsQueue,
 	}, nil
 }
 

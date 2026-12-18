@@ -14,7 +14,10 @@ real-time captures are checked against.
 The project is also an AI engineering portfolio vehicle, so features should be real and used,
 and their quality should be measurable (see section 7).
 
-**Current focus (Decided): Apple Pay only.** Other payment flows come later (section 8).
+**Current focus (Decided 2026-12-15): card payments and OCBC account payments.** Apple Pay and other
+card use on UOB credit cards (bank SMS), plus PayNow and NETS QR paid from the OCBC app (OCBC
+account SMS, section 3). Widened from "Apple Pay only" once PayNow turned out to be capturable
+with the same SMS path and no backend change. Other payment flows come later (section 8).
 
 ## 2. Architecture
 
@@ -95,6 +98,23 @@ preview extension (e.g. "Markdown Preview Mermaid Support") renders it in the Ma
   filter keeps most of them on the phone, and the ingest OTP check drops the rest (a purchase SMS
   has a 4-digit number but no OTP keyword, so it is not dropped; covered by a handler test). Set
   the bank's alert threshold to the minimum.
+- **OCBC account SMS** (Decided 2026-12-15, working 2026-12-15): PayNow and NETS QR payments from
+  the OCBC app, which never touch a card, so neither the Wallet trigger nor the UOB filter sees
+  them. OCBC can send these alerts by SMS (OCBC app > Profile & app settings > notifications). A
+  second automation, a copy of the UOB one with only the filter changed: Message Contains
+  `OCBC FRANK Account`, the one phrase both alerts share (the Message filter has no OR; a filter
+  per alert wording would be the alternative). Same `bank_sms` body, so no backend change. Examples
+  (redacted): "A PayNow transfer of SGD 1.00 was made from your OCBC FRANK Account (-XXXXXX) to
+  JOHN TAN using his/her Mobile ( +******1234) at 23:23 PM on 14 Dec 2026. ..." and "A NETS QR
+  payment of SGD 4.20 to ABC123 was made using funds from your OCBC FRANK Account (-XXXXXX) at
+  11:55am on 15 Dec 2026. ...". Unlike UOB's, these include a time. Enrich reads the PayNow as
+  kind `transfer` (always `needs_review`: the alert never says what it was for, so pick the real
+  category in the bot, or keep Transfer, which `/spend` leaves out) and the NETS QR as a purchase
+  from a terminal code (`ABC123`), usually low confidence; Remember works well for a terminal
+  code but rarely for a person. The account number is not a card: the `card` schema description
+  says so (`PromptVersion` `2026-12-14`). The shortcut's only header is
+  `Authorization`: an extra header made the request fail before it reached Lambda, with a bare
+  HTML "502 Bad Gateway" and no invocation (found 2026-12-15).
 - Optional local journal: an "Append to Text File" action writing the same JSON to iCloud Drive
   before the POST, so failed requests can be replayed.
 
@@ -323,10 +343,35 @@ Design rules:
   merchant_aliases; UPDATE only `status`, `merchant`, `category`, `notes`, `reviewed_at`,
   `updated_at` on transactions; INSERT and UPDATE on merchant_aliases; SELECT on
   `telegram_links`. Scoped to the linked user in every query.
-- **Review alerts from enrich:** after committing a `needs_review` transaction, enrich makes the
-  alert happen (directly via the Telegram API, or through a small queue the bot consumes; open,
-  section 9). An alert must never fail or retry the enrich write. Whichever component sends it
-  needs SELECT on `telegram_links` to find the user's Telegram ID, and skips users with no link.
+- **Review alerts from enrich** (Decided 2026-12-15): a card in Telegram as soon as enrich writes a
+  `needs_review` transaction, so captures get categorized on the spot instead of waiting for
+  `/review`. Through a queue, not a direct call: enrich gets no bot token and no Telegram link
+  data, and the bot stays the only component that talks to Telegram.
+  - **Queue:** `kinji-v2-review-alerts` (standard SQS) with DLQ `kinji-v2-review-alerts-dlq`
+    (3 receives). Body is IDs only, `{"user_id": ..., "transaction_id": ...}`: no amounts,
+    merchants or message text. Short retention (1 day; DLQ 4 days): an old alert is worth less
+    than `/review`.
+  - **Enrich:** after the commit succeeds, and only when it inserted a transaction with status
+    `needs_review`, send one alert (2 s timeout, like `internal/queue`). A send failure is logged
+    (event and transaction IDs only) and ignored: it never fails or retries the record. Redelivery
+    can't re-alert, because an already-done event returns before inserting. If the send is lost
+    (failure, or a crash between commit and send), the transaction still shows in `/review`.
+    Needs `sqs:SendMessage` on the alert queue and its URL as an env var; nothing else.
+  - **Bot:** the same `kinji-v2-bot` Lambda also consumes the queue. Its entry point tells the two
+    event shapes apart: a Function URL request goes to the webhook as now, an SQS batch to a new
+    alert handler. Per message: find the user's Telegram ID (new query
+    `GetTelegramIDByUserID`; `review_bot` already has SELECT on `telegram_links`), skip if not
+    linked; fetch the row with `ReviewTransaction`, skip if not found or no longer `needs_review`
+    (already handled in `/review`); send the same card as `/review` (`formatCard`, `cardKeyboard`)
+    to that chat. Skips are successes (message deleted); a Telegram or DB error is a batch item
+    failure, retried, then the DLQ. Duplicates (SQS at-least-once) are possible and harmless:
+    either card works, and the status check makes them rare.
+  - **Infra:** event source mapping batch 5, `ReportBatchItemFailures`, `maximum_concurrency = 2`.
+    Bot reserved concurrency 2 -> 3 so alerts can't take every slot from webhook taps (at most 6
+    Neon connections). Bot role gains receive/delete/get-attributes on the alert queue only;
+    enrich role gains send on it only. Both within the permissions boundary.
+  - **Not now:** quiet hours, digests, alerts for `provisional` rows, linking alerts to a
+    specific capture source.
 - **Teaching without retraining** (in order of reliability): (1) `user` merchant aliases with the
   enrich rule change above; (2) later, past corrections for similar merchants added to the
   enrich prompt as examples (plain text or `pg_trgm` matching first, embeddings only if that
@@ -541,7 +586,7 @@ Design in section 3 (Review bot).
 | 19 | Enrich: a `user` alias also clears low confidence | 15 | **Done 2026-12-05**, checked on a real charge (`provisional`). Testable with aliases added by SQL, before the bot exists |
 | 20 | `review_bot` Postgres role, queries, `internal/review` | 13 | **Done 2026-12-05** (`00008_review_bot.sql`, `queries/review.sql`, `internal/review`, `internal/merchant`); `llm_category` checked on a real charge. Pending reviews, approve, set category, remember merchant, spending by category over SGT date ranges. Fake-store tests, like enrich. Migration also adds `transactions.reviewed_at timestamptz` (NULL until you approve or correct it in the bot), so a human-checked transaction can be told apart from one enrich accepted on its own: reviewed rows are verified labels for evals (rows 25, 26), and `provisional` alone can't say which. Set by Approve and Change category, never by enrich. Also adds `transactions.llm_category text REFERENCES categories (name) ON UPDATE CASCADE`: the model's own category, captured **before** aliases are applied and never changed afterwards, because `category` gets overwritten by an alias or a correction. Then a reviewed row is a complete eval example (raw SMS, the model's guess, `confidence`, your answer), which row 25's calibration check needs. Needs an enrich change: keep the model's category in `Outcome` before `applyAlias`, and write it in the transaction insert (enrich's table-level INSERT grant already covers the new column; `review_bot` gets no UPDATE on it). Rows written before the migration keep NULL: whether an alias replaced their guess can't be recovered |
 | 21 | Bot Lambda, stage 1: webhook, auth, `/review`, buttons, `/spend` | 20 | **Done 2026-12-13** (`00009_telegram_links.sql`, `internal/telegram`, `internal/bot`, `cmd/bot`, `infra/main/lambda_bot.tf`). `telegram_links (telegram_user_id bigint PRIMARY KEY, user_id uuid NOT NULL UNIQUE REFERENCES users ON DELETE CASCADE, created_at)`; SELECT for `review_bot`, INSERT for `mint_token`; `mint-token link-telegram --email <email> --telegram-id <n>` links an existing user. `internal/telegram`: minimal Bot API client (update types, `sendMessage`, `editMessageText`, `answerCallbackQuery`, HTML parse mode); the token never appears in errors or logs. `internal/bot`: `Handle` checks the secret header in constant time (401 otherwise, 405 for non-POST), then always returns 200 so Telegram never retries a failure; private chats only; unlinked senders get no reply (their taps are answered empty so the spinner stops). `/review` sends a header, up to 5 cards with [Approve] [Change category], and a [More] footer when there are more; `/spend` and `/spend last-month` total spending for the SGT month; anything else gets help. Buttons carry `callback_data` (`a:`, `c:`, `s:`, `r:`, `m`, at most 64 bytes, so category names are capped at 23 bytes); each tap re-fetches the row (the Lambda is stateless) and redraws the card in place; Change category shows a picker for the row's direction, then asks "Remember this merchant?" unless there is no merchant or it is a `GRAB*` one. Every tap is answered exactly once; already-reviewed and not-found are toasts, not logged errors. Data-derived text is HTML-escaped once; message text is never logged. Tested with fake service, sender and links (auth, ignored updates, commands, every tap path, failures), checked by planting bugs. `cmd/bot`: token, webhook secret and DB URL from SSM (fails init if unset or still `placeholder`), 2-connection pool with a ping, `InTx` via `pgx.BeginFunc`. `review_bot` given a login; its pooled URL is in SSM. Function `kinji-v2-bot`: arm64, 10 s timeout (raise to ~30 s for stage 2's LLM calls), 128 MB, reserved concurrency 2, 14-day logs, public Function URL (auth NONE; the secret header is the check). Role carries the permissions boundary and can write its logs and read its three parameters only; the first role created by CI. Webhook set with `setWebhook` (`secret_token`, `allowed_updates` message and callback_query). Verified from Telegram: help, `/review`, approve, change category with and without remember, `/spend` |
-| 22 | Review alerts from enrich | 21 | Direct call or a queue (section 9); must not affect the enrich write |
+| 22 | Review alerts from enrich | 21 | Queue the bot consumes (Decided 2026-12-15, section 3 "Review alerts from enrich"). Steps: 22a queue, DLQ and IAM in Terraform; 22b enrich sends after a `needs_review` commit; 22c `GetTelegramIDByUserID` query and the bot's alert handler; 22d bot entry point routes SQS vs Function URL, event source mapping, reserved concurrency 3; 22e deploy and a real test (a PayNow arrives as a card) |
 | 23 | Stage 2: query spec for typed questions | 21 | Eval: 30-50 questions with the expected spec, scored per field |
 | 24 | Corrections as prompt examples in enrich | 19 | Measure the review rate before and after |
 | 25 | Extraction eval on the corrected set | 21 | The section 7 extraction eval, with corrections as labels; also checks confidence calibration and sets the threshold |
@@ -582,12 +627,12 @@ transactions become `flagged`.
 
 | Flow | Likely capture channel | Notes |
 |---|---|---|
-| Apple Pay tap (credit cards) | Wallet trigger, Wallet/bank notification, bank SMS | Current focus |
+| Apple Pay tap (credit cards) | Wallet trigger, Wallet/bank notification, bank SMS | Current focus; bank SMS working (Wallet trigger disabled) |
 | Apple Pay in apps and websites | Bank SMS (Wallet trigger does not fire) | SMS automation, working since 2026-11-12 |
-| PayNow QR | Bank outgoing-payment alert (push via notification trigger, or email) | Payee is often the business's registered name, not the stall name: needs merchant aliases |
+| PayNow QR, NETS QR | Bank outgoing-payment alert | Current focus: OCBC account SMS, working since 2026-12-15. Payee is often the business's registered name or a NETS terminal code, not the stall name: merchant aliases (Remember in the bot) |
 | Shopee / Lazada | Order confirmation (email or app notification) + card/wallet alert | One charge, many items; vouchers mean item prices don't sum to the charge; refunds come later |
 | SimplyGo EZ-Link top-up | Card alert or top-up receipt | Count the top-up as transport spend, never also the fares |
-| PayNow to friends (bill splits) | Bank outgoing-payment alert | Needs a "what was this for?" prompt. Categorized by purpose: your share is an outflow in e.g. Food, a friend's repayment an inflow in Food (section 4), so totals need no link; linking a repayment to the original charge for display is open |
+| PayNow to friends (bill splits) | Bank outgoing-payment alert | Captured by the OCBC account SMS since 2026-12-15; every person-to-person transfer goes to `needs_review`, and the bot's Change category is the "what was this for?" prompt. Categorized by purpose: your share is an outflow in e.g. Food, a friend's repayment an inflow in Food (section 4), so totals need no link; linking a repayment to the original charge for display is open |
 | GIRO deductions (insurance) | Expected entry from schedule; bank alert if sent | Confirm on match; flag if amount changes or it is missing |
 
 Singapore banks must send outgoing-payment alerts above a user-set threshold (MAS E-Payments
@@ -661,8 +706,6 @@ bot receives `/start <code>` and stores telegram user id ↔ `users.id`. Unlinke
   multi-purpose (rides, food, groceries), so it shouldn't be remembered at all; the bot's
   "Just this once" option covers it. `COS SG0002` may vary by store; revisit prefix aliases only
   for a single-purpose merchant that shows the problem.
-- Review alerts: enrich calls Telegram directly (simple, but enrich gets the bot token), or
-  enrich sends to a small queue that the bot consumes (each component keeps its own secrets).
 - TS DB library (Drizzle vs Kysely).
 - Confirm Better Auth when the web app starts (Proposed; see Web app in section 3).
 - Whether to add a custom domain for ingest later (Function URLs need CloudFront for that).

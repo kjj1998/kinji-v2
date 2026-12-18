@@ -84,10 +84,11 @@ type memStore struct {
 	committed, rolledBack int
 }
 
-// The fake must keep matching the interfaces; this fails to compile if handler.go changes one.
+// The fakes must keep matching the interfaces; this fails to compile if handler.go changes one.
 var (
 	_ Store     = (*memStore)(nil)
 	_ TxQueries = (*memStore)(nil)
+	_ Alerter   = (*fakeAlerts)(nil)
 )
 
 // newMemStore returns an empty store with validInput's categories loaded.
@@ -300,12 +301,40 @@ func (s *memStore) MarkEventDiscarded(ctx context.Context, arg db.MarkEventDisca
 }
 
 // ---------------------------------------------------------------------------------------
+// Fake review-alerts queue
+// ---------------------------------------------------------------------------------------
+
+// fakeAlerts records every review alert sent. If err is set, every send fails with it (the
+// call is still recorded).
+type fakeAlerts struct {
+	sent []queue.ReviewAlert
+	err  error
+}
+
+func (f *fakeAlerts) SendReviewAlert(ctx context.Context, userID, txnID uuid.UUID) error {
+	f.sent = append(f.sent, queue.ReviewAlert{UserID: userID, TransactionID: txnID})
+	return f.err
+}
+
+// ---------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------
 
-// newTestHandler wires a Handler to the fakes, with a logger that throws output away.
+// newTestHandler wires a Handler to the fakes, with a logger that throws output away. Tests
+// that check alerts read them from h.Alerts.(*fakeAlerts).
 func newTestHandler(s *memStore, fx *fake.Extractor) *Handler {
-	return &Handler{Store: s, Extractor: fx, Log: slog.New(slog.DiscardHandler)}
+	return &Handler{Store: s, Extractor: fx, Alerts: &fakeAlerts{}, Log: slog.New(slog.DiscardHandler)}
+}
+
+// sentAlerts returns the alerts h sent. h must come from newTestHandler.
+func sentAlerts(h *Handler) []queue.ReviewAlert {
+	return h.Alerts.(*fakeAlerts).sent
+}
+
+// needsReview is an extraction that validates with a problem (low confidence), so its
+// transaction is written as needs_review.
+func needsReview() llm.Extraction {
+	return withExtraction(func(ex *llm.Extraction) { ex.Confidence = 0.3 })
 }
 
 // sqsEvent builds a batch with one record per event ID. Record i gets MessageId "msg-i", so
@@ -1093,7 +1122,7 @@ func TestHandleNeverLogsMessageContent(t *testing.T) {
 		if r.fail != "" {
 			s.fail[r.fail] = errBoom
 		}
-		h := &Handler{Store: s, Extractor: &fake.Extractor{Result: withExtraction(r.change)}, Log: log}
+		h := &Handler{Store: s, Extractor: &fake.Extractor{Result: withExtraction(r.change)}, Alerts: &fakeAlerts{}, Log: log}
 		handle(t, h, sqsEvent(t, id))
 	}
 
@@ -1111,6 +1140,156 @@ func TestHandleNeverLogsMessageContent(t *testing.T) {
 	for _, id := range ids {
 		if !strings.Contains(logs, id.String()) {
 			t.Errorf("event %v not in the logs", id)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------------------
+// Handle: review alerts (design.md row 22)
+// ---------------------------------------------------------------------------------------
+
+func TestAlertSentForNeedsReview(t *testing.T) {
+	s := newMemStore()
+	id := s.addEvent("pending")
+	h := newTestHandler(s, &fake.Extractor{Result: needsReview()})
+
+	resp := handle(t, h, sqsEvent(t, id))
+	wantFailed(t, resp)
+
+	txnID, txn := onlyTxn(t, s)
+	if txn.Status != "needs_review" {
+		t.Fatalf("Status = %q, want needs_review (the test setup is wrong)", txn.Status)
+	}
+	want := []queue.ReviewAlert{{UserID: testUserID, TransactionID: txnID}}
+	if got := sentAlerts(h); !slices.Equal(got, want) {
+		t.Errorf("alerts = %v, want %v", got, want)
+	}
+}
+
+func TestNoAlertForProvisional(t *testing.T) {
+	s := newMemStore()
+	id := s.addEvent("pending")
+	h := newTestHandler(s, &fake.Extractor{Result: validExtraction()})
+
+	handle(t, h, sqsEvent(t, id))
+
+	if _, txn := onlyTxn(t, s); txn.Status != "provisional" {
+		t.Fatalf("Status = %q, want provisional (the test setup is wrong)", txn.Status)
+	}
+	if got := sentAlerts(h); len(got) != 0 {
+		t.Errorf("alerts = %v, want none for a provisional transaction", got)
+	}
+}
+
+func TestNoAlertWhenDiscarded(t *testing.T) {
+	s := newMemStore()
+	id := s.addEvent("pending")
+	fx := &fake.Extractor{Result: withExtraction(func(ex *llm.Extraction) {
+		ex.Kind = llm.KindDeclined
+		ex.Confidence = 0.3 // would be needs_review if it were written
+	})}
+	h := newTestHandler(s, fx)
+
+	handle(t, h, sqsEvent(t, id))
+
+	if got := s.status(id); got != "discarded" {
+		t.Fatalf("event status = %q, want discarded (the test setup is wrong)", got)
+	}
+	if got := sentAlerts(h); len(got) != 0 {
+		t.Errorf("alerts = %v, want none for a discarded event", got)
+	}
+}
+
+// A redelivered event must not alert twice. Each case has a needs_review extraction, so only
+// the "already done" handling stops the alert.
+func TestNoAlertWhenAlreadyDone(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(s *memStore) uuid.UUID
+	}{
+		{"done before the first check", func(s *memStore) uuid.UUID {
+			return s.addEvent("done")
+		}},
+		{"done at the lock", func(s *memStore) uuid.UUID {
+			s.lockStatus = "done"
+			return s.addEvent("processing")
+		}},
+		{"already linked", func(s *memStore) uuid.UUID {
+			id := s.addEvent("pending")
+			s.links[id] = uuid.New()
+			return id
+		}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newMemStore()
+			id := tc.setup(s)
+			h := newTestHandler(s, &fake.Extractor{Result: needsReview()})
+
+			resp := handle(t, h, sqsEvent(t, id))
+			wantFailed(t, resp)
+
+			if got := sentAlerts(h); len(got) != 0 {
+				t.Errorf("alerts = %v, want none for an event that was already done", got)
+			}
+		})
+	}
+}
+
+// A rolled-back transaction must not alert: the row it would point to doesn't exist.
+func TestNoAlertWhenTxFails(t *testing.T) {
+	s := newMemStore()
+	id := s.addEvent("pending")
+	s.fail["MarkEventDone"] = errBoom // the last write: everything before it succeeded
+	h := newTestHandler(s, &fake.Extractor{Result: needsReview()})
+
+	resp := handle(t, h, sqsEvent(t, id))
+	wantFailed(t, resp, "msg-0")
+	wantNoTxn(t, s)
+
+	if got := sentAlerts(h); len(got) != 0 {
+		t.Errorf("alerts = %v, want none after a rollback", got)
+	}
+}
+
+// A failed send is logged and ignored: the record is still acknowledged and the event done.
+func TestAlertFailureIgnored(t *testing.T) {
+	var buf bytes.Buffer
+	s := newMemStore()
+	id := s.addEvent("pending")
+	alerts := &fakeAlerts{err: errBoom}
+	h := &Handler{
+		Store:     s,
+		Extractor: &fake.Extractor{Result: needsReview()},
+		Alerts:    alerts,
+		Log:       slog.New(slog.NewJSONHandler(&buf, nil)),
+	}
+
+	resp := handle(t, h, sqsEvent(t, id))
+	wantFailed(t, resp) // never retried because of the alert
+
+	txnID, _ := onlyTxn(t, s)
+	if len(alerts.sent) != 1 {
+		t.Errorf("alert sends = %d, want 1", len(alerts.sent))
+	}
+	if got := s.status(id); got != "done" {
+		t.Errorf("event status = %q, want done", got)
+	}
+
+	logs := buf.String()
+	if !strings.Contains(logs, "review alert failed") {
+		t.Error(`no "review alert failed" log line`)
+	}
+	for _, want := range []string{id.String(), txnID.String()} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("logs do not name %v", want)
+		}
+	}
+	// Never print logs in the failure: they may be the thing that leaked.
+	for _, secret := range []string{"SIMPLYGO", "3907", "10.00", "Transport", "UOB", "Fraud Hotline"} {
+		if strings.Contains(logs, secret) {
+			t.Errorf("logs contain %q from the message or extraction", secret)
 		}
 	}
 }
