@@ -58,7 +58,10 @@ type Client struct {
 	maxTokens int64
 }
 
-var _ llm.Extractor = (*Client)(nil)
+var (
+	_ llm.Extractor   = (*Client)(nil)
+	_ llm.QueryParser = (*Client)(nil)
+)
 
 // New checks cfg and builds a Client. A missing value fails here, at cold start, rather
 // than on the first message.
@@ -96,18 +99,41 @@ func New(cfg Config) (*Client, error) {
 // No temperature, top_p, tool_choice or reasoning_effort is sent: providers default them,
 // and some (Claude through the compatibility layer) reject them.
 func (c *Client) Extract(ctx context.Context, in llm.Input) (llm.Extraction, error) {
+	var extraction llm.Extraction
+	if err := c.complete(ctx, llm.SystemPrompt(in.Categories), llm.UserMessage(in),
+		"extraction", llm.Schema(in.Categories), &extraction); err != nil {
+		return llm.Extraction{}, err
+	}
+	return extraction, nil
+}
+
+// ParseQuery sends one typed question to the model with the query spec schema and decodes
+// the reply. Errors follow the same rules as Extract: never the question, the reply or the
+// provider's response body.
+func (c *Client) ParseQuery(ctx context.Context, in llm.QueryInput) (llm.QuerySpec, error) {
+	var spec llm.QuerySpec
+	if err := c.complete(ctx, llm.QuerySystemPrompt(in.Categories, in.Today), llm.QueryUserMessage(in.Text),
+		"query_spec", llm.QuerySchema(in.Categories), &spec); err != nil {
+		return llm.QuerySpec{}, err
+	}
+	return spec, nil
+}
+
+// complete runs one strict structured-output call and decodes the reply into out. Shared by
+// Extract and ParseQuery so the error rules live in one place.
+func (c *Client) complete(ctx context.Context, system, user, schemaName string, schema map[string]any, out any) error {
 	request := openai.ChatCompletionNewParams{
 		Model: openai.ChatModel(c.model),
 		Messages: []openai.ChatCompletionMessageParamUnion{
-			openai.SystemMessage(llm.SystemPrompt(in.Categories)),
-			openai.UserMessage(llm.UserMessage(in)),
+			openai.SystemMessage(system),
+			openai.UserMessage(user),
 		},
 		ResponseFormat: openai.ChatCompletionNewParamsResponseFormatUnion{
 			OfJSONSchema: &shared.ResponseFormatJSONSchemaParam{
 				JSONSchema: shared.ResponseFormatJSONSchemaJSONSchemaParam{
-					Name:   "extraction",
+					Name:   schemaName,
 					Strict: openai.Bool(true),
-					Schema: llm.Schema(in.Categories),
+					Schema: schema,
 				},
 			},
 		},
@@ -118,36 +144,35 @@ func (c *Client) Extract(ctx context.Context, in llm.Input) (llm.Extraction, err
 	if err != nil {
 		if apiErr, ok := errors.AsType[*openai.Error](err); ok {
 			// Status only: apiErr.Error() includes the provider's response body.
-			return llm.Extraction{}, fmt.Errorf("openaicompat: status %d", apiErr.StatusCode)
+			return fmt.Errorf("openaicompat: status %d", apiErr.StatusCode)
 		}
 		// Transport errors (timeout, DNS, cancelled ctx) hold no response text.
-		return llm.Extraction{}, fmt.Errorf("openaicompat: %w", err)
+		return fmt.Errorf("openaicompat: %w", err)
 	}
 
 	if len(resp.Choices) == 0 {
-		return llm.Extraction{}, errors.New("openaicompat: no choices in reply")
+		return errors.New("openaicompat: no choices in reply")
 	}
 	choice := resp.Choices[0]
 
 	if choice.FinishReason == "length" {
-		return llm.Extraction{}, errors.New("openaicompat: reply cut off at max tokens")
+		return errors.New("openaicompat: reply cut off at max tokens")
 	}
 	// OpenAI-native endpoints report refusals in their own field.
 	if choice.Message.Refusal != "" {
-		return llm.Extraction{}, errors.New("openaicompat: model refused")
+		return errors.New("openaicompat: model refused")
 	}
 	if choice.Message.Content == "" {
-		return llm.Extraction{}, errors.New("openaicompat: empty reply")
+		return errors.New("openaicompat: empty reply")
 	}
 
-	var extraction llm.Extraction
 	dec := json.NewDecoder(strings.NewReader(choice.Message.Content))
 	// Strict mode should prevent extra fields; this catches a provider that doesn't enforce it.
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&extraction); err != nil {
+	if err := dec.Decode(out); err != nil {
 		// Decoder errors name a field or character, never the reply text.
-		return llm.Extraction{}, fmt.Errorf("openaicompat: decode reply: %w", err)
+		return fmt.Errorf("openaicompat: decode reply: %w", err)
 	}
 
-	return extraction, nil
+	return nil
 }
