@@ -24,6 +24,7 @@ type Queries interface {
 	SpendingTotal(ctx context.Context, arg db.SpendingTotalParams) ([]db.SpendingTotalRow, error)
 	ListExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error)
 	TopTransactions(ctx context.Context, arg db.TopTransactionsParams) ([]db.TopTransactionsRow, error)
+	ListTransactions(ctx context.Context, arg db.ListTransactionsParams) ([]db.ListTransactionsRow, error)
 }
 
 // TxQueries run inside one transaction: a correction plus "remember this merchant" must

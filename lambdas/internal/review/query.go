@@ -13,6 +13,10 @@ import (
 // maxTopRows caps how many transactions a "highest/lowest" question returns.
 const maxTopRows = 5
 
+// MaxListRows caps how many transactions a "list" question fetches (row 23b). The bot uses
+// it when no number was asked for, then shows as many as fit in one message.
+const MaxListRows = 100
+
 // Filter is a typed question's filters (row 23), already validated by the bot. Category and
 // Merchant are optional (nil means no filter). Merchant is the text the user typed, matched
 // case-insensitively as "contains" against transactions.merchant.
@@ -98,4 +102,26 @@ func optionalText(s *string) pgtype.Text {
 		return pgtype.Text{}
 	}
 	return pgtype.Text{String: *s, Valid: true}
+}
+
+// List is the transactions under f, newest first, at most limit rows (row 23b). It counts the
+// same rows as Total (expense categories, refunds included), so a list and its total agree.
+func (s *Service) List(ctx context.Context, userID uuid.UUID, f Filter, limit int) ([]db.ListTransactionsRow, error) {
+	if limit < 1 {
+		limit = 1
+	}
+	if limit > MaxListRows {
+		limit = MaxListRows
+	}
+
+	rows, err := s.Store.ListTransactions(ctx, db.ListTransactionsParams{
+		UserID: userID, StartAt: f.Period.Start, EndAt: f.Period.End,
+		Category: optionalText(f.Category), Merchant: merchantPattern(f.Merchant),
+		RowLimit: int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list transactions: %w", err)
+	}
+
+	return rows, nil
 }

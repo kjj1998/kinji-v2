@@ -43,6 +43,8 @@ type fakeStore struct {
 	expenseCats  []db.ListExpenseCategoriesRow
 	topRows      []db.TopTransactionsRow
 	topArgs      []db.TopTransactionsParams
+	listRows     []db.ListTransactionsRow
+	listArgs     []db.ListTransactionsParams
 	fail         map[string]error
 	calls        []string
 	committed    int
@@ -233,6 +235,15 @@ func (s *fakeStore) TopTransactions(ctx context.Context, arg db.TopTransactionsP
 		return nil, err
 	}
 	return slices.Clone(s.topRows), nil
+}
+
+// ListTransactions records its params and returns listRows as set by the test.
+func (s *fakeStore) ListTransactions(ctx context.Context, arg db.ListTransactionsParams) ([]db.ListTransactionsRow, error) {
+	s.listArgs = append(s.listArgs, arg)
+	if err := s.hit("ListTransactions"); err != nil {
+		return nil, err
+	}
+	return slices.Clone(s.listRows), nil
 }
 
 func (s *fakeStore) InTx(ctx context.Context, fn func(TxQueries) error) error {

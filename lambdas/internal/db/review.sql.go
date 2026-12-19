@@ -250,6 +250,73 @@ func (q *Queries) ListPendingReviews(ctx context.Context, arg ListPendingReviews
 	return items, nil
 }
 
+const listTransactions = `-- name: ListTransactions :many
+SELECT t.id, t.occurred_at, t.merchant, t.amount_cents, t.currency, t.direction, t.category
+FROM transactions t
+JOIN categories c ON c.name = t.category AND c.type = 'expense'
+WHERE t.user_id = $1
+    AND t.occurred_at >= $2
+    AND t.occurred_at <  $3
+    AND ($4::text IS NULL OR t.category = $4)
+    AND ($5::text IS NULL OR t.merchant ILIKE '%' || $5 || '%' ESCAPE '\')
+ORDER BY t.occurred_at DESC, t.id DESC
+LIMIT $6
+`
+
+type ListTransactionsParams struct {
+	UserID   uuid.UUID
+	StartAt  time.Time
+	EndAt    time.Time
+	Category pgtype.Text
+	Merchant pgtype.Text
+	RowLimit int32
+}
+
+type ListTransactionsRow struct {
+	ID          uuid.UUID
+	OccurredAt  time.Time
+	Merchant    pgtype.Text
+	AmountCents int64
+	Currency    string
+	Direction   string
+	Category    pgtype.Text
+}
+
+func (q *Queries) ListTransactions(ctx context.Context, arg ListTransactionsParams) ([]ListTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, listTransactions,
+		arg.UserID,
+		arg.StartAt,
+		arg.EndAt,
+		arg.Category,
+		arg.Merchant,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTransactionsRow
+	for rows.Next() {
+		var i ListTransactionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.Merchant,
+			&i.AmountCents,
+			&i.Currency,
+			&i.Direction,
+			&i.Category,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rememberMerchant = `-- name: RememberMerchant :exec
 INSERT INTO merchant_aliases (user_id, raw_name, merchant, category, origin)
 VALUES ($1, $2, $3, $4, 'user')
