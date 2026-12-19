@@ -3,6 +3,7 @@ package bot
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -364,4 +365,139 @@ func TestQuestionEscapesHTML(t *testing.T) {
 
 	want := "<b>Highest · &lt;b&gt;&amp; · 1–30 Nov 2026</b>\n14 Nov  A&amp;W &lt;Jewel&gt;  $15.00"
 	checkSent(t, e.sender.sent, []sentMessage{{testChatID, want, nil}})
+}
+
+// --- list (row 23b) ---
+
+func listRow(day, hour int, merchant string, cents int64, direction string) db.ListTransactionsRow {
+	return db.ListTransactionsRow{
+		OccurredAt:  time.Date(2026, 11, day, hour, 0, 0, 0, time.UTC),
+		Merchant:    pgtype.Text{String: merchant, Valid: merchant != ""},
+		AmountCents: cents,
+		Currency:    "SGD",
+		Direction:   direction,
+	}
+}
+
+func TestQuestionList(t *testing.T) {
+	e := questionEnv(t, novemberSpec(llm.IntentList, func(s *llm.QuerySpec) { s.Category = ptr("Food") }))
+	e.svc.listRows = []db.ListTransactionsRow{
+		listRow(30, 4, "Toast Box", 680, "outflow"),
+		listRow(28, 4, "NTUC", 1200, "inflow"),
+	}
+	e.svc.totals = []db.SpendingTotalRow{{Currency: "SGD", TotalCents: -520, TxnCount: 2}}
+
+	e.handleOK(t, textUpdate("show me all transactions for food last month"))
+
+	want := "<b>Transactions · Food · 1–30 Nov 2026</b>\n" +
+		"30 Nov  Toast Box  $6.80\n" +
+		"28 Nov  NTUC  +$12.00\n" +
+		"2 transactions · -$5.20"
+	checkSent(t, e.sender.sent, []sentMessage{{testChatID, want, nil}})
+	if !slices.Equal(e.svc.calls, []string{"ExpenseCategories", "List", "Total"}) {
+		t.Errorf("Service calls = %v, want ExpenseCategories, List, Total", e.svc.calls)
+	}
+	if !slices.Equal(e.svc.limits, []int{review.MaxListRows}) {
+		t.Errorf("limits = %v, want [%d]", e.svc.limits, review.MaxListRows)
+	}
+	wantFilter := review.Filter{Period: november(t), Category: ptr("Food")}
+	if len(e.svc.filters) != 2 || !reflect.DeepEqual(e.svc.filters[0], wantFilter) || !reflect.DeepEqual(e.svc.filters[1], wantFilter) {
+		t.Errorf("filters = %+v, want List and Total both given %+v", e.svc.filters, wantFilter)
+	}
+	e.noLogs(t)
+}
+
+func TestQuestionListLimit(t *testing.T) {
+	e := questionEnv(t, novemberSpec(llm.IntentList, func(s *llm.QuerySpec) {
+		s.Merchant = ptr("grab")
+		s.Limit = ptr(5)
+	}))
+	for i := range 5 {
+		e.svc.listRows = append(e.svc.listRows, listRow(20-i, 4, "Grab", 1000, "outflow"))
+	}
+	e.svc.totals = []db.SpendingTotalRow{{Currency: "SGD", TotalCents: 12000, TxnCount: 12}}
+
+	e.handleOK(t, textUpdate("my last 5 grab rides"))
+
+	if !slices.Equal(e.svc.limits, []int{5}) {
+		t.Errorf("limits = %v, want [5]", e.svc.limits)
+	}
+	if len(e.sender.sent) != 1 || !strings.HasSuffix(e.sender.sent[0].Text, "\nShowing 5 of 12 · $120.00") {
+		t.Errorf("sent = %v, want the footer Showing 5 of 12 · $120.00", e.sender.sent)
+	}
+}
+
+func TestQuestionListIgnoresOrder(t *testing.T) {
+	e := questionEnv(t, novemberSpec(llm.IntentList, func(s *llm.QuerySpec) { s.Order = ptr(llm.OrderLowest) }))
+	e.svc.listRows = []db.ListTransactionsRow{listRow(30, 4, "Toast Box", 680, "outflow")}
+
+	e.handleOK(t, textUpdate("list my transactions last month"))
+
+	if slices.Contains(e.svc.calls, "Top") || !slices.Contains(e.svc.calls, "List") {
+		t.Errorf("Service calls = %v, want List and no Top", e.svc.calls)
+	}
+}
+
+func TestQuestionListNoRows(t *testing.T) {
+	e := questionEnv(t, novemberSpec(llm.IntentList, nil))
+
+	e.handleOK(t, textUpdate("list my transactions last month"))
+
+	checkSent(t, e.sender.sent, []sentMessage{{testChatID, "<b>Transactions · 1–30 Nov 2026</b>\nNo spending found.", nil}})
+}
+
+func TestQuestionListInvalidSpec(t *testing.T) {
+	e := questionEnv(t, novemberSpec(llm.IntentList, func(s *llm.QuerySpec) { s.EndDate = nil }))
+
+	e.handleOK(t, textUpdate("list my transactions"))
+
+	checkSent(t, e.sender.sent, []sentMessage{{testChatID, questionHelpText, nil}})
+	checkNoQuery(t, e)
+	if slices.Contains(e.svc.calls, "List") {
+		t.Errorf("Service calls = %v, want no List", e.svc.calls)
+	}
+}
+
+func TestQuestionListServiceErrors(t *testing.T) {
+	for _, method := range []string{"List", "Total"} {
+		t.Run(method, func(t *testing.T) {
+			e := questionEnv(t, novemberSpec(llm.IntentList, nil))
+			e.svc.listRows = []db.ListTransactionsRow{listRow(30, 4, "Toast Box", 680, "outflow")}
+			e.svc.errs[method] = errors.New("db down")
+			e.handleOK(t, textUpdate("list my transactions last month"))
+			checkSent(t, e.sender.sent, []sentMessage{{testChatID, failedText, nil}})
+		})
+	}
+}
+
+func TestQuestionListNeverLogsText(t *testing.T) {
+	const question = "secret question grab"
+	e := questionEnv(t, novemberSpec(llm.IntentList, func(s *llm.QuerySpec) { s.Merchant = ptr("grab") }))
+	e.svc.listRows = []db.ListTransactionsRow{listRow(30, 4, "Grab", 680, "outflow")}
+	e.svc.errs["Total"] = errors.New("db down")
+
+	e.handleOK(t, textUpdate(question))
+
+	for _, s := range []string{"secret", "grab"} {
+		if strings.Contains(e.logs.String(), s) {
+			t.Errorf("logs contain %q:\n%s", s, e.logs)
+		}
+	}
+}
+
+func TestQuestionListEscapesHTML(t *testing.T) {
+	e := questionEnv(t, novemberSpec(llm.IntentList, func(s *llm.QuerySpec) { s.Merchant = ptr("<b>&") }))
+	e.svc.listRows = []db.ListTransactionsRow{listRow(14, 4, "A&W <Jewel>", 1500, "outflow")}
+	e.svc.totals = []db.SpendingTotalRow{{Currency: "SGD", TotalCents: 1500, TxnCount: 1}}
+
+	e.handleOK(t, textUpdate("list at <b>& last month"))
+
+	want := "<b>Transactions · &lt;b&gt;&amp; · 1–30 Nov 2026</b>\n14 Nov  A&amp;W &lt;Jewel&gt;  $15.00\n1 transaction · $15.00"
+	checkSent(t, e.sender.sent, []sentMessage{{testChatID, want, nil}})
+}
+
+func TestQuestionHelpTextMentionsList(t *testing.T) {
+	if !strings.Contains(questionHelpText, "Show my food transactions last month") {
+		t.Errorf("questionHelpText = %q, want a list example", questionHelpText)
+	}
 }

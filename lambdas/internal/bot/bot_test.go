@@ -68,6 +68,7 @@ type fakeService struct {
 	filters     []review.Filter // every Filter passed to Total or Top
 	highests    []bool
 	limits      []int
+	listRows    []db.ListTransactionsRow
 }
 
 func (f *fakeService) called(method string) error {
@@ -159,6 +160,15 @@ func (f *fakeService) Top(_ context.Context, userID uuid.UUID, filter review.Fil
 	f.highests = append(f.highests, highest)
 	f.limits = append(f.limits, limit)
 	return f.topRows, nil
+}
+
+func (f *fakeService) List(_ context.Context, userID uuid.UUID, filter review.Filter, limit int) ([]db.ListTransactionsRow, error) {
+	if err := f.called("List"); err != nil {
+		return nil, err
+	}
+	f.filters = append(f.filters, filter)
+	f.limits = append(f.limits, limit)
+	return f.listRows, nil
 }
 
 func (f *fakeService) ExpenseCategories(_ context.Context) ([]db.ListExpenseCategoriesRow, error) {

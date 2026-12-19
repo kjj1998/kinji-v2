@@ -12,6 +12,7 @@ import (
 	"html"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
@@ -212,6 +213,89 @@ func formatTop(f review.Filter, highest bool, rows []db.TopTransactionsRow) stri
 		lines = append(lines, r.OccurredAt.In(sgt).Format("2 Jan")+"  "+html.EscapeString(merchant)+"  "+formatAmount(r.AmountCents, r.Currency))
 	}
 
+	return strings.Join(lines, "\n")
+}
+
+// maxMessageUnits is formatList's budget, in UTF-16 code units (what Telegram counts: an
+// emoji is 2). Telegram allows 4096 after parsing the HTML; measuring the HTML itself (tags
+// and escapes included) overcounts, so this stays under with room to spare.
+const maxMessageUnits = 4000
+
+// utf16Len is the length of s in UTF-16 code units.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// formatList is the reply to a "show my transactions" question (row 23b), newest first, e.g.
+//
+//	<b>Transactions · Food · 1–30 Nov 2026</b>
+//	30 Nov  Toast Box  $6.80
+//	28 Nov  NTUC  +$12.00
+//	Showing 2 of 43 · $412.30
+//
+// Rows are added while the whole message fits in maxMessageUnits. The footer's count and
+// amounts come from totals (Total with the same filter): "43 transactions · $412.30" when
+// every row is shown, "Showing N of 43 · ..." otherwise.
+func formatList(f review.Filter, rows []db.ListTransactionsRow, totals []db.SpendingTotalRow) string {
+	header := questionHeader("Transactions", f)
+	if len(rows) == 0 {
+		return header + "\nNo spending found."
+	}
+
+	count := int64(0)
+	amounts := []string{}
+	for _, t := range totals {
+		count += t.TxnCount
+		amounts = append(amounts, formatAmount(t.TotalCents, t.Currency))
+	}
+	count = max(count, int64(len(rows))) // a row written between the two queries
+
+	footer := func(shown int) string {
+		var text string
+		switch {
+		case int64(shown) < count:
+			text = fmt.Sprintf("Showing %d of %d", shown, count)
+		case count == 1:
+			text = "1 transaction"
+		default:
+			text = fmt.Sprintf("%d transactions", count)
+		}
+		if len(amounts) > 0 {
+			text += " · " + strings.Join(amounts, " · ")
+		}
+		return text
+	}
+
+	// Reserve room for the longest footer: "Showing M-1 of M" or "M transactions" (N below M
+	// never has more digits than M-1).
+	reserve := max(utf16Len(footer(int(count))), utf16Len(footer(int(count)-1)))
+	used := utf16Len(header) + 1 + reserve // +1 for the footer's newline
+
+	lines := []string{header}
+	for _, r := range rows {
+		merchant := "Unknown merchant"
+		if r.Merchant.Valid {
+			merchant = r.Merchant.String
+		}
+		amount := formatAmount(r.AmountCents, r.Currency)
+		if r.Direction == "inflow" {
+			amount = "+" + amount
+		}
+		line := r.OccurredAt.In(sgt).Format("2 Jan") + "  " + html.EscapeString(merchant) + "  " + amount
+
+		n := 1 + utf16Len(line)
+		if used+n > maxMessageUnits {
+			break
+		}
+		used += n
+		lines = append(lines, line)
+	}
+
+	lines = append(lines, footer(len(lines)-1))
 	return strings.Join(lines, "\n")
 }
 

@@ -54,8 +54,10 @@ validation, the same restating header and the same no-logging rule.
   - One line per row, same shape as `top`: `30 Nov  Toast Box  $6.80`; inflows (refunds) get
     a `+`: `28 Nov  NTUC  +$12.00`. Merchant escaped, "Unknown merchant" when missing.
   - Lines are added until the next one would push the message (with the footer) past
-    `maxMessageRunes = 4000`, counted with `utf8.RuneCountInString` on the HTML. Tags and
-    escapes make this overcount what Telegram measures (4096 after parsing), so it stays under.
+    `maxMessageUnits = 4000` UTF-16 code units, measured on the HTML. Telegram counts UTF-16
+    units (an emoji is 2) after parsing, limit 4096; tags and escapes make the HTML overcount,
+    so it stays under. (Counting runes was the first plan; a test with emoji merchants showed
+    it could reach 4170 units.)
   - Footer: the count is the sum of `TxnCount` over the totals; the amounts are each
     currency's `formatAmount`, joined " · ". All shown: `43 transactions · $412.30`. Not all
     shown (cut by space or by the limit): `Showing 20 of 43 · $412.30`. Singular "1 transaction".

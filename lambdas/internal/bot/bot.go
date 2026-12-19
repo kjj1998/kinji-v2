@@ -37,6 +37,7 @@ type Service interface {
 	Total(ctx context.Context, userID uuid.UUID, f review.Filter) ([]db.SpendingTotalRow, error)
 	Top(ctx context.Context, userID uuid.UUID, f review.Filter, highest bool, limit int) ([]db.TopTransactionsRow, error)
 	ExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error)
+	List(ctx context.Context, userID uuid.UUID, f review.Filter, limit int) ([]db.ListTransactionsRow, error)
 }
 
 // Sender is the part of the Telegram client the bot calls.

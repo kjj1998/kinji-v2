@@ -1,9 +1,13 @@
 package bot
 
 import (
+	"fmt"
+	"html"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -402,5 +406,120 @@ func TestFormatSpending(t *testing.T) {
 				t.Errorf("formatSpending:\n got %q\nwant %q", got, c.want)
 			}
 		})
+	}
+}
+
+func listFilter(t *testing.T) review.Filter {
+	t.Helper()
+	p, err := review.PeriodFromDates("2026-11-01", "2026-11-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return review.Filter{Period: p}
+}
+
+func TestFormatListFillsBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name, merchant string
+		minShown       int
+	}{
+		{"plain", "Toast Box Raffles Place Pte Ltd", 50},
+		{"escaped", "A&W <Jewel> Restaurant & Bar Pte Ltd", 20},
+		{"emoji", "Café ☕ Kopi 🍵🍵🍵 Tanjong Pagar Plaza", 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := make([]db.ListTransactionsRow, review.MaxListRows)
+			for i := range rows {
+				rows[i] = db.ListTransactionsRow{
+					OccurredAt:  time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC),
+					Merchant:    pgtype.Text{String: tc.merchant, Valid: true},
+					AmountCents: 123456,
+					Currency:    "SGD",
+					Direction:   "outflow",
+				}
+			}
+			totals := []db.SpendingTotalRow{{Currency: "SGD", TotalCents: 99999999, TxnCount: 150}}
+
+			out := formatList(listFilter(t), rows, totals)
+
+			if maxMessageUnits != 4000 {
+				t.Errorf("maxMessageUnits = %d, want 4000", maxMessageUnits)
+			}
+			if n := len(utf16.Encode([]rune(out))); n > maxMessageUnits {
+				t.Errorf("message HTML is %d UTF-16 units, want at most %d", n, maxMessageUnits)
+			}
+			// What Telegram counts: UTF-16 code units (an emoji is 2) of the parsed text.
+			if n := len(utf16.Encode([]rune(html.UnescapeString(out)))); n > 4096 {
+				t.Errorf("message is %d UTF-16 units, want at most 4096", n)
+			}
+			lines := strings.Split(out, "\n")
+			shown := len(lines) - 2 // header and footer
+			wantFooter := fmt.Sprintf("Showing %d of 150 · $999999.99", shown)
+			if lines[len(lines)-1] != wantFooter {
+				t.Errorf("footer = %q, want %q", lines[len(lines)-1], wantFooter)
+			}
+			if shown < tc.minShown {
+				t.Errorf("shown %d rows, want at least %d", shown, tc.minShown)
+			}
+			if shown >= len(rows) {
+				t.Fatalf("all %d rows fit; the test must fill the message", shown)
+			}
+			// It stopped because the next row wouldn't fit, not earlier.
+			{
+				used := len(utf16.Encode([]rune(out)))
+				next := len(utf16.Encode([]rune(lines[1]))) + 1
+				if used+next <= maxMessageUnits-10 {
+					t.Errorf("stopped at %d rows with room for more (%d units)", shown, used)
+				}
+			}
+		})
+	}
+}
+
+func TestFormatListFooter(t *testing.T) {
+	row := db.ListTransactionsRow{
+		OccurredAt: time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC), AmountCents: 680, Currency: "SGD", Direction: "outflow",
+	}
+	for _, tc := range []struct {
+		name   string
+		rows   int
+		totals []db.SpendingTotalRow
+		want   string
+	}{
+		{"one", 1, []db.SpendingTotalRow{{Currency: "SGD", TotalCents: 680, TxnCount: 1}}, "1 transaction · $6.80"},
+		{"all shown", 3, []db.SpendingTotalRow{{Currency: "SGD", TotalCents: 2040, TxnCount: 3}}, "3 transactions · $20.40"},
+		{"some shown", 3, []db.SpendingTotalRow{{Currency: "SGD", TotalCents: 2040, TxnCount: 7}}, "Showing 3 of 7 · $20.40"},
+		{"currencies", 3, []db.SpendingTotalRow{
+			{Currency: "SGD", TotalCents: 41230, TxnCount: 2},
+			{Currency: "USD", TotalCents: 2000, TxnCount: 1},
+		}, "3 transactions · $412.30 · USD 20.00"},
+		{"no totals", 2, nil, "2 transactions"},
+		{"total behind the list", 3, []db.SpendingTotalRow{{Currency: "SGD", TotalCents: 1360, TxnCount: 2}}, "3 transactions · $13.60"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := make([]db.ListTransactionsRow, tc.rows)
+			for i := range rows {
+				rows[i] = row
+			}
+			out := formatList(listFilter(t), rows, tc.totals)
+			lines := strings.Split(out, "\n")
+			if got := lines[len(lines)-1]; got != tc.want {
+				t.Errorf("footer = %q, want %q", got, tc.want)
+			}
+			if len(lines) != tc.rows+2 {
+				t.Errorf("lines = %d, want %d", len(lines), tc.rows+2)
+			}
+		})
+	}
+}
+
+func TestFormatListUnknownMerchant(t *testing.T) {
+	rows := []db.ListTransactionsRow{{
+		OccurredAt:  time.Date(2026, 11, 30, 17, 0, 0, 0, time.UTC), // 1 Dec 01:00 SGT
+		AmountCents: 680, Currency: "USD", Direction: "inflow",
+	}}
+	out := formatList(listFilter(t), rows, nil)
+	if !strings.Contains(out, "\n1 Dec  Unknown merchant  +USD 6.80\n") {
+		t.Errorf("out = %q, want the SGT date, Unknown merchant and +USD 6.80", out)
 	}
 }

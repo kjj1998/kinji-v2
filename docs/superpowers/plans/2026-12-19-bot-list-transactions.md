@@ -15,7 +15,7 @@
 - Intents: `total`, `top`, `list`, `unsupported`. `order` is for `top` only; `limit` applies to `top` and `list`.
 - `list` rows = the rows `SpendingTotal` counts: expense categories, both directions, same date and filter rules. Newest first (`occurred_at DESC, id DESC`).
 - `list` limit: the model's number clamped to 1–`review.MaxListRows` (100); nil → 100. `top` keeps 1–5.
-- Message budget: `maxMessageRunes = 4000`, counted with `utf8.RuneCountInString` on the final HTML.
+- Message budget: `maxMessageUnits = 4000` UTF-16 code units (Telegram's unit; an emoji is 2), measured on the final HTML.
 - Footer: `43 transactions · $412.30` when every row is shown; `Showing 20 of 43 · $412.30` otherwise; "1 transaction"; currencies joined " · ".
 - Inflows show `+` before the amount. Merchant escaped; "Unknown merchant" when missing.
 - No [More] button. No migration, no new grants, no infra change.
@@ -77,7 +77,7 @@
 
 **Interfaces:**
 - Consumes: `review.List`, `review.MaxListRows`, `llm.IntentList` (Tasks 1–2); `review.Total`, `questionHeader`, `formatAmount`.
-- Produces: `func formatList(f review.Filter, rows []db.ListTransactionsRow, totals []db.SpendingTotalRow) string`; `const maxMessageRunes = 4000`.
+- Produces: `func formatList(f review.Filter, rows []db.ListTransactionsRow, totals []db.SpendingTotalRow) string`; `const maxMessageUnits = 4000`.
 
 - [ ] **Step 1: Extend `fakeService` with `List`** (records filter and limit, canned rows, optional error).
 - [ ] **Step 2: Write the failing tests:**
@@ -86,7 +86,7 @@
   - `TestQuestionListIgnoresOrder`: `order: lowest` on `list` → `List` still called; no `Top` call.
   - `TestQuestionListNoRows`: → header + `"No spending found."`
   - `TestQuestionListServiceErrors`: `List` or `Total` failing → `failedText`.
-  - `TestFormatListFillsBudget` (table: 150 plain rows; 150 rows with merchant `A&W <Jewel> Restaurant Pte Ltd`) → `utf8.RuneCountInString(out) <= 4000`, the footer is the last line and says `Showing N of 150`, N equals the number of row lines, and N > 50 for plain rows.
+  - `TestFormatListFillsBudget` (table: 150 plain rows; 150 rows with merchant `A&W <Jewel> Restaurant Pte Ltd`) → at most 4000 UTF-16 units (and ≤ 4096 after unescaping), the footer is the last line and says `Showing N of 150`, N equals the number of row lines, and N > 50 for plain rows.
   - `TestFormatListOneTransaction`: footer `1 transaction · $6.80`.
   - `TestFormatListCurrencies`: totals SGD and USD → footer ends `$412.30 · USD 20.00`.
   - Extend `TestQuestionNeverLogsText` and `TestQuestionEscapesHTML` with a `list` case.
@@ -94,7 +94,7 @@
 - [ ] **Step 4: Implement:**
   - `Service.List` in the interface.
   - `answerQuestion` accepts `llm.IntentList`. Its branch: limit = `*spec.Limit` or `review.MaxListRows`; `List`, then `Total`; send `formatList`.
-  - `formatList`: build the footer first, then add rows while `header + rows + next + footer` stays within `maxMessageRunes`. "Showing" when fewer rows are shown than the footer's count.
+  - `formatList`: build the footer first, then add rows while `header + rows + next + footer` stays within `maxMessageUnits`. "Showing" when fewer rows are shown than the footer's count.
   - `questionHelpText` gains "Show my food transactions last month".
 - [ ] **Step 5: Run.** `go vet ./... && go test ./...` → PASS. Commit.
 
