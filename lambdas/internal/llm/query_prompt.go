@@ -21,7 +21,8 @@ Dates:
 - A single day ("yesterday", "on 3 Dec"): that day as both start and end.
 
 Intent:
-- Only two kinds of question are supported: how much was spent, and the highest or lowest transactions.
+- Only three kinds of question are supported: how much was spent, the highest or lowest transactions, and a list of the transactions themselves.
+- A list is always newest first; order is only for highest or lowest. "My last 5" is a list with limit 5, not highest or lowest.
 - Anything else is unsupported: income, refunds received, reviews, comparing two periods, budgets, advice, or messages that are not questions about spending.
 
 The question:

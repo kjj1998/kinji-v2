@@ -5,12 +5,13 @@ import (
 	"time"
 )
 
-// Intents for QuerySpec.Intent (bot stage 2, row 23). total: how much was spent. top: the
-// highest or lowest transactions. unsupported: anything else; the bot replies with what it
-// can answer.
+// Intents for QuerySpec.Intent (bot stage 2, rows 23 and 23b). total: how much was spent.
+// top: the highest or lowest transactions. list: the transactions themselves, newest first.
+// unsupported: anything else; the bot replies with what it can answer.
 const (
 	IntentTotal       = "total"
 	IntentTop         = "top"
+	IntentList        = "list"
 	IntentUnsupported = "unsupported"
 )
 
@@ -22,7 +23,7 @@ const (
 
 // Intents and Orders list the constants above; query_schema.go builds the enums from them.
 var (
-	Intents = []string{IntentTotal, IntentTop, IntentUnsupported}
+	Intents = []string{IntentTotal, IntentTop, IntentList, IntentUnsupported}
 	Orders  = []string{OrderHighest, OrderLowest}
 )
 

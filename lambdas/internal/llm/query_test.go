@@ -49,8 +49,8 @@ func TestQuerySchemaFields(t *testing.T) {
 	props := queryProps(t)
 
 	intent, _ := props["intent"].(map[string]any)
-	if got, _ := intent["enum"].([]string); !slices.Equal(got, []string{"total", "top", "unsupported"}) {
-		t.Errorf("intent enum = %v, want total, top, unsupported", intent["enum"])
+	if got, _ := intent["enum"].([]string); !slices.Equal(got, []string{"total", "top", "list", "unsupported"}) {
+		t.Errorf("intent enum = %v, want total, top, list, unsupported", intent["enum"])
 	}
 
 	for _, name := range []string{"category", "order"} {
@@ -127,6 +127,8 @@ func TestQuerySystemPrompt(t *testing.T) {
 		"Today is 2026-12-18 (Friday).",
 		"No time range in the question: the first day of this month to today.",
 		"<question>",
+		"a list of the transactions themselves",
+		"newest first",
 		categoryLine(testCategories[0]),
 		categoryLine(testCategories[1]),
 	} {
@@ -153,5 +155,17 @@ func TestQueryUserMessage(t *testing.T) {
 	want := "<question>\n" + text + "\n</question>\n"
 	if got := QueryUserMessage(text); got != want {
 		t.Errorf("QueryUserMessage = %q, want %q", got, want)
+	}
+}
+
+// The model learns what list and limit mean from the descriptions (row 23b).
+func TestQuerySchemaDescribesList(t *testing.T) {
+	props := queryProps(t)
+	for _, name := range []string{"intent", "limit"} {
+		field, _ := props[name].(map[string]any)
+		desc, _ := field["description"].(string)
+		if !strings.Contains(desc, "list") {
+			t.Errorf("%s description = %q, want it to mention list", name, desc)
+		}
 	}
 }
