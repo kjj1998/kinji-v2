@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/llm/fake"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/telegram"
 )
@@ -60,6 +61,13 @@ type fakeService struct {
 	categoryFs []*string
 	directions []string
 	changes    []categoryChange
+
+	totals      []db.SpendingTotalRow
+	topRows     []db.TopTransactionsRow
+	expenseCats []db.ListExpenseCategoriesRow
+	filters     []review.Filter // every Filter passed to Total or Top
+	highests    []bool
+	limits      []int
 }
 
 func (f *fakeService) called(method string) error {
@@ -133,6 +141,31 @@ func (f *fakeService) GetSpendingForPeriod(_ context.Context, userID uuid.UUID, 
 	f.periods = append(f.periods, p)
 	f.categoryFs = append(f.categoryFs, category)
 	return f.report, nil
+}
+
+func (f *fakeService) Total(_ context.Context, userID uuid.UUID, filter review.Filter) ([]db.SpendingTotalRow, error) {
+	if err := f.called("Total"); err != nil {
+		return nil, err
+	}
+	f.filters = append(f.filters, filter)
+	return f.totals, nil
+}
+
+func (f *fakeService) Top(_ context.Context, userID uuid.UUID, filter review.Filter, highest bool, limit int) ([]db.TopTransactionsRow, error) {
+	if err := f.called("Top"); err != nil {
+		return nil, err
+	}
+	f.filters = append(f.filters, filter)
+	f.highests = append(f.highests, highest)
+	f.limits = append(f.limits, limit)
+	return f.topRows, nil
+}
+
+func (f *fakeService) ExpenseCategories(_ context.Context) ([]db.ListExpenseCategoriesRow, error) {
+	if err := f.called("ExpenseCategories"); err != nil {
+		return nil, err
+	}
+	return f.expenseCats, nil
 }
 
 type sentMessage struct {
@@ -233,6 +266,7 @@ type testEnv struct {
 	svc    *fakeService
 	sender *fakeSender
 	links  *fakeLinks
+	parser *fake.QueryParser
 	logs   *bytes.Buffer
 }
 
@@ -245,12 +279,14 @@ func newTestEnv(t *testing.T) *testEnv {
 		},
 		sender: &fakeSender{},
 		links:  &fakeLinks{ids: map[int64]uuid.UUID{testTelegramID: testUserID}},
+		parser: &fake.QueryParser{},
 		logs:   &bytes.Buffer{},
 	}
 	e.h = &Handler{
 		Service: e.svc,
 		Sender:  e.sender,
 		Links:   e.links,
+		Parser:  e.parser,
 		Secret:  testSecret,
 		Now:     func() time.Time { return testNow },
 		Log:     slog.New(slog.NewTextHandler(e.logs, nil)),
@@ -583,7 +619,7 @@ func TestParseCommand(t *testing.T) {
 }
 
 func TestCommands(t *testing.T) {
-	for _, text := range []string{"/start", "/help", "hello", "/unknown", ""} {
+	for _, text := range []string{"/start", "/help", "/unknown", "", "   "} {
 		t.Run(fmt.Sprintf("%q sends help", text), func(t *testing.T) {
 			e := newTestEnv(t)
 			e.handleOK(t, textUpdate(text))

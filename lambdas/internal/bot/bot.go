@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/llm"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/telegram"
 )
@@ -33,6 +34,9 @@ type Service interface {
 	ChangeCategory(ctx context.Context, userID, txnID uuid.UUID, category string, remember bool) error
 	RetrieveCategoryNames(ctx context.Context, direction string) ([]string, error)
 	GetSpendingForPeriod(ctx context.Context, userID uuid.UUID, p review.Period, category *string) (review.SpendingReport, error)
+	Total(ctx context.Context, userID uuid.UUID, f review.Filter) ([]db.SpendingTotalRow, error)
+	Top(ctx context.Context, userID uuid.UUID, f review.Filter, highest bool, limit int) ([]db.TopTransactionsRow, error)
+	ExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error)
 }
 
 // Sender is the part of the Telegram client the bot calls.
@@ -60,6 +64,7 @@ type Handler struct {
 	Service Service
 	Sender  Sender
 	Links   Links
+	Parser  llm.QueryParser  // turns typed questions into a query spec (row 23)
 	Secret  string           // the secret_token given to setWebhook
 	Now     func() time.Time // time.Now in production; fixed in tests
 	Log     *slog.Logger

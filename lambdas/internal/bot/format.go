@@ -166,3 +166,73 @@ func formatSpending(r review.SpendingReport) string {
 
 	return strings.Join(lines, "\n")
 }
+
+// formatTotal is the reply to a "how much" question, e.g.
+//
+//	<b>Food · 1–30 Nov 2026</b>
+//	$412.30 across 18 transactions
+func formatTotal(f review.Filter, rows []db.SpendingTotalRow) string {
+	header := questionHeader("", f)
+	if len(rows) == 0 {
+		return header + "\nNo spending found."
+	}
+
+	lines := []string{header}
+	for _, r := range rows {
+		noun := "transactions"
+		if r.TxnCount == 1 {
+			noun = "transaction"
+		}
+		lines = append(lines, fmt.Sprintf("%s across %d %s", formatAmount(r.TotalCents, r.Currency), r.TxnCount, noun))
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// formatTop is the reply to a highest/lowest question, e.g.
+//
+//	<b>Lowest · Shopping · 1–30 Nov 2026</b>
+//	14 Nov  Uniqlo  $89.90
+func formatTop(f review.Filter, highest bool, rows []db.TopTransactionsRow) string {
+	prefix := "Lowest"
+	if highest {
+		prefix = "Highest"
+	}
+	header := questionHeader(prefix, f)
+	if len(rows) == 0 {
+		return header + "\nNo spending found."
+	}
+
+	lines := []string{header}
+	for _, r := range rows {
+		merchant := "Unknown merchant"
+		if r.Merchant.Valid {
+			merchant = r.Merchant.String
+		}
+		lines = append(lines, r.OccurredAt.In(sgt).Format("2 Jan")+"  "+html.EscapeString(merchant)+"  "+formatAmount(r.AmountCents, r.Currency))
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// questionHeader is the bold first line of a question's reply: how the question was read.
+// Parts are joined by " · ", empty ones left out: prefix, merchant, category, period label.
+// A header with no prefix, merchant or category starts with "All spending".
+func questionHeader(prefix string, f review.Filter) string {
+	var parts []string
+	if prefix != "" {
+		parts = append(parts, prefix)
+	}
+	if f.Merchant != nil {
+		parts = append(parts, html.EscapeString(*f.Merchant))
+	}
+	if f.Category != nil {
+		parts = append(parts, html.EscapeString(*f.Category))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "All spending")
+	}
+	parts = append(parts, html.EscapeString(f.Period.Label))
+
+	return "<b>" + strings.Join(parts, " · ") + "</b>"
+}

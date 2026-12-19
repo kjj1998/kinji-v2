@@ -52,7 +52,13 @@ func (h *Handler) handleMessage(ctx context.Context, userID uuid.UUID, msg *tele
 	case "/spend":
 		err = h.cmdSpend(ctx, userID, msg.Chat.ID, args)
 	default:
-		return h.send(ctx, msg.Chat.ID, helpText, nil)
+		// A typed question (row 23). Empty text (a photo, a sticker) and unknown
+		// /commands get the help text.
+		text := strings.TrimSpace(msg.Text)
+		if text == "" || strings.HasPrefix(text, "/") {
+			return h.send(ctx, msg.Chat.ID, helpText, nil)
+		}
+		err = h.answerQuestion(ctx, userID, msg.Chat.ID, text)
 	}
 
 	if err != nil {
