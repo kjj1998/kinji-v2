@@ -303,10 +303,18 @@ the review inbox until the web app exists, and is built before it. Built in stag
    Approve and Change category; changing a category asks "Remember this merchant?" (yes saves a
    `user` alias). `/spend` and `/spend last-month` give totals by category. Enrich pushes a
    message when it writes a `needs_review` transaction. Button taps never call the LLM.
-2. **One structured-output call for typed questions.** The LLM turns the text into a query spec
-   (`intent`: spending, list, reviews or unsupported; `start`, `end`, `category`, `merchant`,
-   `group_by`); Go validates it, runs the matching sqlc query and formats the reply from a
-   template. One call, no loop. Same split as enrich: the LLM extracts, Go verifies.
+2. **One structured-output call for typed questions** (Decided 2026-12-18, row 23). The LLM
+   turns the text into a query spec (`intent`: total, top or unsupported; `start_date` and
+   `end_date` as inclusive SGT dates the model works out from today's date; `category` from the
+   expense list or null; `merchant`; `order` highest or lowest; `limit`). Go validates it (dates
+   parse and are in order, the category is in the list, `limit` clamped to 1-5), runs the
+   matching sqlc query and formats the reply. `total` follows `/spend`'s rules (expense
+   categories, refunds net off, per currency); `top` lists outflows in expense categories.
+   Merchant is a case-insensitive contains match with `%` and `_` escaped. Every reply starts
+   with a bold header restating how the question was read ("Lowest · Shopping · 1–30 Nov 2026"),
+   so a misread is visible. A bad spec gets the unsupported reply and runs no query; the
+   question text is never logged. One call, no loop. Same split as enrich: the LLM extracts,
+   Go verifies.
 3. **Tool-use loop for multi-step questions** and follow-ups ("compare with last month", "and
    the month before?", "approve all the Grab ones except #3"), added when stage 2's spec can't
    express real questions. Read tools run directly; every write is shown back with a Confirm
@@ -379,8 +387,8 @@ Design rules:
   not worth it at about 300 events a month. Corrections also become the labelled eval set
   (section 7).
 - LLM access through a small provider-neutral chat interface with tool support, like
-  `Extractor`. Start on Haiku; move up only if the stage 2 or 3 eval shows wrong tools or
-  arguments.
+  `Extractor`. Start on Haiku; move up only if stage 2's replies are often misread or the
+  stage 3 eval shows wrong tools or arguments.
 
 ### Postgres (Neon free plan) (Proposed)
 
@@ -587,10 +595,10 @@ Design in section 3 (Review bot).
 | 20 | `review_bot` Postgres role, queries, `internal/review` | 13 | **Done 2026-12-05** (`00008_review_bot.sql`, `queries/review.sql`, `internal/review`, `internal/merchant`); `llm_category` checked on a real charge. Pending reviews, approve, set category, remember merchant, spending by category over SGT date ranges. Fake-store tests, like enrich. Migration also adds `transactions.reviewed_at timestamptz` (NULL until you approve or correct it in the bot), so a human-checked transaction can be told apart from one enrich accepted on its own: reviewed rows are verified labels for evals (rows 25, 26), and `provisional` alone can't say which. Set by Approve and Change category, never by enrich. Also adds `transactions.llm_category text REFERENCES categories (name) ON UPDATE CASCADE`: the model's own category, captured **before** aliases are applied and never changed afterwards, because `category` gets overwritten by an alias or a correction. Then a reviewed row is a complete eval example (raw SMS, the model's guess, `confidence`, your answer), which row 25's calibration check needs. Needs an enrich change: keep the model's category in `Outcome` before `applyAlias`, and write it in the transaction insert (enrich's table-level INSERT grant already covers the new column; `review_bot` gets no UPDATE on it). Rows written before the migration keep NULL: whether an alias replaced their guess can't be recovered |
 | 21 | Bot Lambda, stage 1: webhook, auth, `/review`, buttons, `/spend` | 20 | **Done 2026-12-13** (`00009_telegram_links.sql`, `internal/telegram`, `internal/bot`, `cmd/bot`, `infra/main/lambda_bot.tf`). `telegram_links (telegram_user_id bigint PRIMARY KEY, user_id uuid NOT NULL UNIQUE REFERENCES users ON DELETE CASCADE, created_at)`; SELECT for `review_bot`, INSERT for `mint_token`; `mint-token link-telegram --email <email> --telegram-id <n>` links an existing user. `internal/telegram`: minimal Bot API client (update types, `sendMessage`, `editMessageText`, `answerCallbackQuery`, HTML parse mode); the token never appears in errors or logs. `internal/bot`: `Handle` checks the secret header in constant time (401 otherwise, 405 for non-POST), then always returns 200 so Telegram never retries a failure; private chats only; unlinked senders get no reply (their taps are answered empty so the spinner stops). `/review` sends a header, up to 5 cards with [Approve] [Change category], and a [More] footer when there are more; `/spend` and `/spend last-month` total spending for the SGT month; anything else gets help. Buttons carry `callback_data` (`a:`, `c:`, `s:`, `r:`, `m`, at most 64 bytes, so category names are capped at 23 bytes); each tap re-fetches the row (the Lambda is stateless) and redraws the card in place; Change category shows a picker for the row's direction, then asks "Remember this merchant?" unless there is no merchant or it is a `GRAB*` one. Every tap is answered exactly once; already-reviewed and not-found are toasts, not logged errors. Data-derived text is HTML-escaped once; message text is never logged. Tested with fake service, sender and links (auth, ignored updates, commands, every tap path, failures), checked by planting bugs. `cmd/bot`: token, webhook secret and DB URL from SSM (fails init if unset or still `placeholder`), 2-connection pool with a ping, `InTx` via `pgx.BeginFunc`. `review_bot` given a login; its pooled URL is in SSM. Function `kinji-v2-bot`: arm64, 10 s timeout (raise to ~30 s for stage 2's LLM calls), 128 MB, reserved concurrency 2, 14-day logs, public Function URL (auth NONE; the secret header is the check). Role carries the permissions boundary and can write its logs and read its three parameters only; the first role created by CI. Webhook set with `setWebhook` (`secret_token`, `allowed_updates` message and callback_query). Verified from Telegram: help, `/review`, approve, change category with and without remember, `/spend` |
 | 22 | Review alerts from enrich | 21 | Queue the bot consumes (Decided 2026-12-15, section 3 "Review alerts from enrich"). Steps: 22a queue, DLQ and IAM in Terraform; 22b enrich sends after a `needs_review` commit; 22c `GetTelegramIDByUserID` query and the bot's alert handler; 22d bot entry point routes SQS vs Function URL, event source mapping, reserved concurrency 3; 22e deploy and a real test (a PayNow arrives as a card) |
-| 23 | Stage 2: query spec for typed questions | 21 | Eval: 30-50 questions with the expected spec, scored per field |
+| 23 | Stage 2: query spec for typed questions | 21 | Built 2026-12-19, deploy and real test pending (section 3 stage 2; `docs/superpowers/specs/2026-12-18-bot-typed-questions-design.md`). `TopTransactions` and `ListExpenseCategories` queries, `SpendingTotal` gains a merchant filter and a count; `review.Total`, `Top`, `ExpenseCategories`, `PeriodFromDates`; `llm.QueryParser` with a strict schema and prompt, `openaicompat.ParseQuery` sharing `Extract`'s request code; `internal/bot/questions.go` routes any non-command text to it. Bot gets its own `/kinji-v2/bot/llm-api-key`, Haiku, 15 s per try with one retry, Lambda timeout 30 s. No eval (Decided 2026-12-18): the header restates every reading, so a wrong spec is obvious in use; add one if misreads become common or before changing models. Tested with fake parser and service, checked by planting bugs |
 | 24 | Corrections as prompt examples in enrich | 19 | Measure the review rate before and after |
 | 25 | Extraction eval on the corrected set | 21 | The section 7 extraction eval, with corrections as labels; also checks confidence calibration and sets the threshold |
-| 26 | Stage 3: tool-use loop | 23 | Only once stage 2 can't express real questions. Writes behind Confirm; keep the stage 2 eval as a regression check |
+| 26 | Stage 3: tool-use loop | 23 | Only once stage 2 can't express real questions. Writes behind Confirm; build its eval (section 7) first, with stage 2's real questions as cases |
 
 ## 7. Evals and measurement
 
@@ -605,8 +613,9 @@ Design in section 3 (Review bot).
 - **Confidence calibration:** at the threshold, what share of auto-accepted transactions were
   later corrected? Sets the threshold from data instead of the guessed 0.7.
 - **Learning curve:** review rate per week, before and after merchant memory and prompt examples.
-- **Bot questions:** a list of questions, each with the expected query spec (stage 2) or tool
-  calls and arguments (stage 3). Scored on the spec or calls, not the wording of the reply.
+- **Bot questions:** a list of questions, each with the expected tool calls and arguments
+  (stage 3). Scored on the calls, not the wording of the reply. Stage 2 has no eval (row 23):
+  its reply header shows how each question was read.
 - Later: tracing and cost per event; a local model for extraction compared against the API on
   the same eval set; possibly fine-tuning a small categorizer on accumulated corrections.
 

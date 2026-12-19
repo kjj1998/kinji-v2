@@ -25,13 +25,6 @@ type Filter struct {
 // Total is spending under f, one row per currency, with the /spend rules: expense categories
 // only, refunds net off.
 func (s *Service) Total(ctx context.Context, userID uuid.UUID, f Filter) ([]db.SpendingTotalRow, error) {
-	// TODO R23-1g: turn f.Category into a pgtype.Text (Valid only when not nil), like
-	//   GetSpendingForPeriod does.
-	// TODO R23-1h: turn f.Merchant into a pgtype.Text the same way, but escaped with
-	//   escapeLike first, so "%" and "_" in what the user typed aren't wildcards.
-	// TODO R23-1i: call s.Store.SpendingTotal with the user, the period's Start and End,
-	//   and both filters. On error, wrap it ("spending total: %w").
-
 	categoryFilter := optionalText(f.Category)
 	merchantFilter := merchantPattern(f.Merchant)
 
@@ -48,11 +41,6 @@ func (s *Service) Total(ctx context.Context, userID uuid.UUID, f Filter) ([]db.S
 
 // Top is the highest (or lowest) outflows in expense categories under f, at most limit rows.
 func (s *Service) Top(ctx context.Context, userID uuid.UUID, f Filter, highest bool, limit int) ([]db.TopTransactionsRow, error) {
-	// TODO R23-1j: clamp limit: below 1 becomes 1, above maxTopRows becomes maxTopRows.
-	// TODO R23-1k: build the category and merchant filters as in Total (merchant escaped).
-	// TODO R23-1l: call s.Store.TopTransactions with the user, period, filters, highest and
-	//   the clamped limit. On error, wrap it ("top transactions: %w").
-
 	if limit < 1 {
 		limit = 1
 	}
@@ -79,8 +67,6 @@ func (s *Service) Top(ctx context.Context, userID uuid.UUID, f Filter, highest b
 // ExpenseCategories is every expense category with its description, for the question
 // parser's prompt and its category list.
 func (s *Service) ExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error) {
-	// TODO R23-1m: call s.Store.ListExpenseCategories. On error, wrap it
-	//   ("list expense categories: %w").
 	expenseCategoriesRow, err := s.Store.ListExpenseCategories(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list expense categories: %w", err)

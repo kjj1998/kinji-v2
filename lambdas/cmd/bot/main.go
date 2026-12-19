@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/bot"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/llm/openaicompat"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/telegram"
 )
@@ -24,9 +25,12 @@ import (
 // Environment variables, set by infra/main/lambda_bot.tf. The *_PARAM ones hold the NAME of
 // an SSM parameter, never the secret itself, so secrets stay out of the Lambda config.
 const (
-	envTokenParam  = "TELEGRAM_TOKEN_PARAM" // /kinji-v2/bot/telegram-token
-	envSecretParam = "WEBHOOK_SECRET_PARAM" // /kinji-v2/bot/webhook-secret
-	envDBURLParam  = "DATABASE_URL_PARAM"   // /kinji-v2/bot/database-url
+	envTokenParam     = "TELEGRAM_TOKEN_PARAM" // /kinji-v2/bot/telegram-token
+	envSecretParam    = "WEBHOOK_SECRET_PARAM" // /kinji-v2/bot/webhook-secret
+	envDBURLParam     = "DATABASE_URL_PARAM"   // /kinji-v2/bot/database-url
+	envLLMBaseURL     = "LLM_BASE_URL"         // e.g. https://api.anthropic.com/v1/ (must end in "/")
+	envLLMModel       = "LLM_MODEL"            // e.g. claude-haiku-5-5
+	envLLMAPIKeyParam = "LLM_API_KEY_PARAM"    // /kinji-v2/bot/llm-api-key
 )
 
 func main() {
@@ -69,6 +73,28 @@ func setup(ctx context.Context, logger *slog.Logger) (*bot.Handler, error) {
 		return nil, fmt.Errorf("load database URL: %w", err)
 	}
 
+	// The LLM client for typed questions (design.md row 23)
+	baseURL := os.Getenv(envLLMBaseURL)
+	if baseURL == "" {
+		return nil, fmt.Errorf("%s is not set", envLLMBaseURL)
+	}
+	model := os.Getenv(envLLMModel)
+	if model == "" {
+		return nil, fmt.Errorf("%s is not set", envLLMModel)
+	}
+	apiKey, err := loadParam(ctx, client, envLLMAPIKeyParam)
+	if err != nil {
+		return nil, fmt.Errorf("load llm api key: %w", err)
+	}
+	// A person is waiting: 15 s per try and one retry, inside the Lambda's 30 s timeout.
+	parser, err := openaicompat.New(openaicompat.Config{
+		BaseURL: baseURL, Model: model, APIKey: apiKey,
+		Timeout: 15 * time.Second, MaxRetries: 1,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create llm client: %w", err)
+	}
+
 	pool, err := newPool(ctx, databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("create pool: %w", err)
@@ -78,6 +104,7 @@ func setup(ctx context.Context, logger *slog.Logger) (*bot.Handler, error) {
 		Service: &review.Service{Store: newPgStore(pool)},
 		Sender:  telegram.New(telegramToken),
 		Links:   db.New(pool),
+		Parser:  parser,
 		Secret:  webhookSecret,
 		Now:     time.Now,
 		Log:     logger,
