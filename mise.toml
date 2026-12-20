@@ -3,3 +3,4 @@
 terraform = "1.17"
 go = "1.26"
 sqlc = "1.31.1"
+node = "24"
