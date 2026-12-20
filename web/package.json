@@ -13,13 +13,15 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check": "biome check .",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "set-password": "tsx scripts/set-password.ts"
   },
   "dependencies": {
     "@mantine/core": "^9.9.1",
     "@mantine/hooks": "^9.9.1",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-start": "1.170.1",
+    "better-auth": "^1.7.31",
     "nitro": "3.0.260610-beta",
     "postgres": "^4.3.0",
     "react": "^19.2.0",
@@ -34,6 +36,7 @@
     "postcss": "^8.5.35",
     "postcss-preset-mantine": "^1.18.0",
     "postcss-simple-vars": "^7.0.1",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.2",
     "vite": "^8.0.0",
     "vitest": "^5.1.2"
