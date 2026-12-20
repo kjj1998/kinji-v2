@@ -1,0 +1,71 @@
+import { describe, expect, test } from "vitest";
+import { buildAuthOptions } from "./auth";
+
+// A fake env: building the options never connects (pg.Pool connects on first query).
+const options = buildAuthOptions({
+	databaseUrl: "postgres://u:p@localhost:1/db",
+	authSecret: "x".repeat(32),
+	authUrl: "https://example.test",
+});
+
+describe("buildAuthOptions", () => {
+	test("sign-up disabled", () =>
+		expect(options.emailAndPassword?.disableSignUp).toBe(true));
+
+	test("password minimum matches set-password", () =>
+		expect(options.emailAndPassword?.minPasswordLength).toBe(12));
+
+	test("maps users table", () => {
+		expect(options.user?.modelName).toBe("users");
+		expect(options.user?.fields).toMatchObject({
+			emailVerified: "email_verified",
+			createdAt: "created_at",
+			updatedAt: "updated_at",
+		});
+	});
+
+	test("maps session columns", () =>
+		expect(options.session?.fields).toEqual({
+			userId: "user_id",
+			expiresAt: "expires_at",
+			ipAddress: "ip_address",
+			userAgent: "user_agent",
+			createdAt: "created_at",
+			updatedAt: "updated_at",
+		}));
+
+	test("maps account columns", () =>
+		expect(options.account?.fields).toEqual({
+			userId: "user_id",
+			accountId: "account_id",
+			providerId: "provider_id",
+			accessToken: "access_token",
+			refreshToken: "refresh_token",
+			idToken: "id_token",
+			accessTokenExpiresAt: "access_token_expires_at",
+			refreshTokenExpiresAt: "refresh_token_expires_at",
+			createdAt: "created_at",
+			updatedAt: "updated_at",
+		}));
+
+	test("maps verification columns", () =>
+		expect(options.verification?.fields).toEqual({
+			expiresAt: "expires_at",
+			createdAt: "created_at",
+			updatedAt: "updated_at",
+		}));
+
+	test("DB generates ids", () =>
+		expect(options.advanced?.database?.generateId).toBe(false));
+
+	test("username plugin on, cookie plugin last", () => {
+		const ids = options.plugins.map((p) => p.id);
+		expect(ids).toContain("username");
+		expect(ids.at(-1)).toBe("tanstack-start-cookies");
+	});
+
+	test("secret and base URL come from env", () => {
+		expect(options.secret).toBe("x".repeat(32));
+		expect(options.baseURL).toBe("https://example.test");
+	});
+});
