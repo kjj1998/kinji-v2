@@ -123,8 +123,9 @@ Still to be filled in: build, test, migrate, deploy for `/web`.
 
 - **Money** is stored as integer cents with a currency code (default `SGD`). Never use floats for amounts.
 - **Timestamps** are stored in UTC. Display in Singapore time (+08:00).
-- **Schema** changes only go through SQL files in `/db/migrations`. Go types come from sqlc and
-  TypeScript types come from the same schema (Drizzle or Kysely). Do not let a TypeScript ORM own migrations.
+- **Schema** changes only go through SQL files in `/db/migrations`. Go types come from sqlc.
+  The web app uses plain SQL (postgres.js) with hand-written row types next to each query, copying
+  nullability from the migrations; no TypeScript ORM, and nothing in `/web` alters the schema.
 - **Raw first:** the ingest Lambda stores the payload unmodified, as `jsonb`: the same data as
   received, though Postgres normalizes key order and whitespace. All parsing and cleanup happens in
   `enrich`. Raw payloads are kept so events can be replayed for evals.

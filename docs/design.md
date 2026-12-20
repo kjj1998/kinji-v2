@@ -404,9 +404,22 @@ Design rules:
   (read events and update only their progress columns; read categories; write transactions,
   links and aliases; no DELETE), `sweeper`, `app`, and a migration role.
 
-### Web app (TanStack Start on the existing droplet) (Proposed)
+### Web app (TanStack Start on the existing droplet) (Decided 2026-12-20)
 
-- Keeps the current DigitalOcean droplet and Caddy setup.
+Full design: `docs/superpowers/specs/2026-12-19-web-app-design.md`. Single user, a dashboard
+(Kinji's Overview, ported) and an admin portal (tokens, Telegram linking, aliases, categories),
+plus transaction editing and a web review inbox. Built in five slices (milestone 4).
+
+- Replaces Kinji on the current DigitalOcean droplet and its domain, behind Caddy. Kinji's
+  transactions are not imported; they come back later through statement reading (section 8).
+- Data access: TanStack Start server functions query Neon directly as the `app` role, with plain
+  SQL through postgres.js and hand-written row types next to each query. No ORM, no type
+  codegen; the schema stays in goose migrations.
+- Droplet secrets (`app` DB URL, Better Auth secret) in a mode-600 `.env` on the droplet: it has
+  no AWS identity, and SSM would need long-lived IAM keys on disk.
+- Look and feel (2026-12-20, chosen from mockups): a headline sentence over Kinji's stat cards
+  and card grid, with the "Kintarō's bib" palette (tetsukon indigo, kin-iro gold, beni red only
+  for "needs attention") and a gold 金 bib logo. Tokens are in the design doc.
 - Auth via Better Auth (Proposed) instead of hand-rolled sessions. Requirement: username and
   password login now; Google, GitHub and Microsoft social login later. Better Auth covers both
   (email/password plus the `username` plugin; social providers are config). The `users` table in
@@ -414,10 +427,14 @@ Design rules:
   references the right table from day one. Its `session`, `account` and `verification` tables
   arrive in a later migration with the web app; passwords and social logins both live in
   `account`, so adding a provider needs no schema change.
+- Sign-up disabled; the owner's existing `users` row gets a password from a one-off script.
 - Settings page to create and revoke ingest tokens (shown once, stored hashed).
-- Review inbox for provisional, flagged, and `needs_review` transactions. Category corrections
-  update `merchant_aliases` and are logged as labelled data.
-- Installable as a PWA (home-screen web apps on iOS support push notifications, for later
+- Review inbox for `needs_review` transactions, the same set as the bot's `/review`
+  (2026-12-20; was provisional, flagged and `needs_review`). Corrections behave as in the bot:
+  "remember" updates `merchant_aliases`, and `llm_category` keeps the original guess as the label.
+- Edit any transaction field the user sees (merchant, category, amount, direction, time, notes),
+  delete, and add by hand. Split ("my share") dropped: repayments already net out as inflows.
+- Installable as a PWA (later) (home-screen web apps on iOS support push notifications, for later
   "what was this for?" prompts).
 
 ### CI/CD (GitHub Actions) (Decided 2026-11-29)
@@ -547,7 +564,7 @@ incomplete or confidence is low.
 | Telegram links stored in the database, not config | Decided 2026-12-06 | The app is meant to have sign-up, so the bot is multi-user from the start: a `telegram_links` table (Telegram user ID ↔ `users.id`) replaces a single allowed ID in Lambda config. Keeps a personal identifier out of the public repo and CI, and the bot's code doesn't change when a second user arrives. Costs one primary-key lookup per update |
 | Review and questions in a Telegram bot, built before the web app | Proposed 2026-11-30 | Reviews happen where alerts already arrive, with one tap for the common case. Staged: buttons and commands (no LLM), then one structured-output call per question, then a tool-use loop only for multi-step questions. Each step is the simplest thing that works, chosen from evals; one operations package means no stage is a rewrite |
 | Postgres 18 on Neon | Decided | Built-in `uuidv7()` for time-ordered ids, no extension needed |
-| Better Auth for web app auth | Proposed | Username/password now, Google/GitHub/Microsoft later without schema changes; schema stays in goose migrations rather than its CLI |
+| Better Auth for web app auth | Decided 2026-12-20 | Username/password now, Google/GitHub/Microsoft later without schema changes; schema stays in goose migrations rather than its CLI |
 | goose for migrations | Decided | Go-native, so migrations can be embedded in a Go binary for CI; sqlc reads goose's annotated SQL files and ignores the Down sections. dbmate was the alternative |
 | LLM extracts fields, Go verifies; provider-neutral `Extractor` interface, first adapter OpenAI-compatible | Decided 2026-11-14 | No parser per message format or bank; Go checks that amount, card and merchant appear in the text, so an invented number can't reach a transaction. One interface lets models and providers be swapped by config and compared in evals |
 | CI/CD: push to `main` runs test, plan, then apply after my approval | Decided 2026-11-29 | No PRs (solo, one branch), so the approval gate on the `production` environment is the review step: what is applied is exactly the plan that was read. Free on a public repo. Merge-triggered applies and auto-apply were rejected because the applied plan would be one nobody read |
@@ -598,11 +615,23 @@ Design in section 3 (Review bot).
 | 20 | `review_bot` Postgres role, queries, `internal/review` | 13 | **Done 2026-12-05** (`00008_review_bot.sql`, `queries/review.sql`, `internal/review`, `internal/merchant`); `llm_category` checked on a real charge. Pending reviews, approve, set category, remember merchant, spending by category over SGT date ranges. Fake-store tests, like enrich. Migration also adds `transactions.reviewed_at timestamptz` (NULL until you approve or correct it in the bot), so a human-checked transaction can be told apart from one enrich accepted on its own: reviewed rows are verified labels for evals (rows 25, 26), and `provisional` alone can't say which. Set by Approve and Change category, never by enrich. Also adds `transactions.llm_category text REFERENCES categories (name) ON UPDATE CASCADE`: the model's own category, captured **before** aliases are applied and never changed afterwards, because `category` gets overwritten by an alias or a correction. Then a reviewed row is a complete eval example (raw SMS, the model's guess, `confidence`, your answer), which row 25's calibration check needs. Needs an enrich change: keep the model's category in `Outcome` before `applyAlias`, and write it in the transaction insert (enrich's table-level INSERT grant already covers the new column; `review_bot` gets no UPDATE on it). Rows written before the migration keep NULL: whether an alias replaced their guess can't be recovered |
 | 21 | Bot Lambda, stage 1: webhook, auth, `/review`, buttons, `/spend` | 20 | **Done 2026-12-13** (`00009_telegram_links.sql`, `internal/telegram`, `internal/bot`, `cmd/bot`, `infra/main/lambda_bot.tf`). `telegram_links (telegram_user_id bigint PRIMARY KEY, user_id uuid NOT NULL UNIQUE REFERENCES users ON DELETE CASCADE, created_at)`; SELECT for `review_bot`, INSERT for `mint_token`; `mint-token link-telegram --email <email> --telegram-id <n>` links an existing user. `internal/telegram`: minimal Bot API client (update types, `sendMessage`, `editMessageText`, `answerCallbackQuery`, HTML parse mode); the token never appears in errors or logs. `internal/bot`: `Handle` checks the secret header in constant time (401 otherwise, 405 for non-POST), then always returns 200 so Telegram never retries a failure; private chats only; unlinked senders get no reply (their taps are answered empty so the spinner stops). `/review` sends a header, up to 5 cards with [Approve] [Change category], and a [More] footer when there are more; `/spend` and `/spend last-month` total spending for the SGT month; anything else gets help. Buttons carry `callback_data` (`a:`, `c:`, `s:`, `r:`, `m`, at most 64 bytes, so category names are capped at 23 bytes); each tap re-fetches the row (the Lambda is stateless) and redraws the card in place; Change category shows a picker for the row's direction, then asks "Remember this merchant?" unless there is no merchant or it is a `GRAB*` one. Every tap is answered exactly once; already-reviewed and not-found are toasts, not logged errors. Data-derived text is HTML-escaped once; message text is never logged. Tested with fake service, sender and links (auth, ignored updates, commands, every tap path, failures), checked by planting bugs. `cmd/bot`: token, webhook secret and DB URL from SSM (fails init if unset or still `placeholder`), 2-connection pool with a ping, `InTx` via `pgx.BeginFunc`. `review_bot` given a login; its pooled URL is in SSM. Function `kinji-v2-bot`: arm64, 10 s timeout (raise to ~30 s for stage 2's LLM calls), 128 MB, reserved concurrency 2, 14-day logs, public Function URL (auth NONE; the secret header is the check). Role carries the permissions boundary and can write its logs and read its three parameters only; the first role created by CI. Webhook set with `setWebhook` (`secret_token`, `allowed_updates` message and callback_query). Verified from Telegram: help, `/review`, approve, change category with and without remember, `/spend` |
 | 22 | Review alerts from enrich | 21 | Queue the bot consumes (Decided 2026-12-15, section 3 "Review alerts from enrich"). Steps: 22a queue, DLQ and IAM in Terraform; 22b enrich sends after a `needs_review` commit; 22c `GetTelegramIDByUserID` query and the bot's alert handler; 22d bot entry point routes SQS vs Function URL, event source mapping, reserved concurrency 3; 22e deploy and a real test (a PayNow arrives as a card) |
-| 23 | Stage 2: query spec for typed questions | 21 | Deployed 2026-12-19, real test pending (section 3 stage 2; `docs/superpowers/specs/2026-12-18-bot-typed-questions-design.md`). `TopTransactions` and `ListExpenseCategories` queries, `SpendingTotal` gains a merchant filter and a count; `review.Total`, `Top`, `ExpenseCategories`, `PeriodFromDates`; `llm.QueryParser` with a strict schema and prompt, `openaicompat.ParseQuery` sharing `Extract`'s request code; `internal/bot/questions.go` routes any non-command text to it. Bot gets its own `/kinji-v2/bot/llm-api-key`, Haiku, 15 s per try with one retry, Lambda timeout 30 s. No eval (Decided 2026-12-18): the header restates every reading, so a wrong spec is obvious in use; add one if misreads become common or before changing models. Tested with fake parser and service, checked by planting bugs |
-| 23b | Stage 2: list transactions | 23 | Built 2026-12-19, deploy and real test pending (`docs/superpowers/specs/2026-12-19-bot-list-transactions-design.md`). `list` intent ("show my food transactions last month", "my last 5 grab rides"); `ListTransactions` query (the rows `SpendingTotal` counts, both directions, `occurred_at DESC, id DESC`); `review.List` clamps to `MaxListRows` (100); the bot calls `List` then `Total` with the same filter and `formatList` fills one message: rows added while the HTML stays within 4000 UTF-16 units (an emoji is 2; counting runes overran with emoji merchants), refunds shown with `+`, footer `43 transactions · $412.30` or `Showing N of 43 · ...`. No [More] button (Decided 2026-12-19): the Lambda is stateless and Telegram returns only `callback_data` (64 bytes), so a page needs the filter and offset packed into it (about 27 bytes left for the merchant; no button when it doesn't fit) or a saved-query table. Add the packed button if one message is often not enough. No migration or infra change. Tested with fake service (budget filled with plain, HTML-heavy and emoji merchants), checked by planting bugs |
+| 23 | Stage 2: query spec for typed questions | 21 | **Done 2026-12-19**, verified from Telegram with the typed questions (section 3 stage 2; `docs/superpowers/specs/2026-12-18-bot-typed-questions-design.md`). `TopTransactions` and `ListExpenseCategories` queries, `SpendingTotal` gains a merchant filter and a count; `review.Total`, `Top`, `ExpenseCategories`, `PeriodFromDates`; `llm.QueryParser` with a strict schema and prompt, `openaicompat.ParseQuery` sharing `Extract`'s request code; `internal/bot/questions.go` routes any non-command text to it. Bot gets its own `/kinji-v2/bot/llm-api-key`, Haiku, 15 s per try with one retry, Lambda timeout 30 s. No eval (Decided 2026-12-18): the header restates every reading, so a wrong spec is obvious in use; add one if misreads become common or before changing models. Tested with fake parser and service, checked by planting bugs |
+| 23b | Stage 2: list transactions | 23 | **Done 2026-12-19**, verified from Telegram (`docs/superpowers/specs/2026-12-19-bot-list-transactions-design.md`). `list` intent ("show my food transactions last month", "my last 5 grab rides"); `ListTransactions` query (the rows `SpendingTotal` counts, both directions, `occurred_at DESC, id DESC`); `review.List` clamps to `MaxListRows` (100); the bot calls `List` then `Total` with the same filter and `formatList` fills one message: rows added while the HTML stays within 4000 UTF-16 units (an emoji is 2; counting runes overran with emoji merchants), refunds shown with `+`, footer `43 transactions · $412.30` or `Showing N of 43 · ...`. No [More] button (Decided 2026-12-19): the Lambda is stateless and Telegram returns only `callback_data` (64 bytes), so a page needs the filter and offset packed into it (about 27 bytes left for the merchant; no button when it doesn't fit) or a saved-query table. Add the packed button if one message is often not enough. No migration or infra change. Tested with fake service (budget filled with plain, HTML-heavy and emoji merchants), checked by planting bugs |
 | 24 | Corrections as prompt examples in enrich | 19 | Measure the review rate before and after |
 | 25 | Extraction eval on the corrected set | 21 | The section 7 extraction eval, with corrections as labels; also checks confidence calibration and sets the threshold |
 | 26 | Stage 3: tool-use loop | 23 | Only once stage 2 can't express real questions. Writes behind Confirm; build its eval (section 7) first, with stage 2's real questions as cases |
+
+### Milestone 4: web app (Decided 2026-12-20)
+
+Design: `docs/superpowers/specs/2026-12-19-web-app-design.md`. Rows 24 and 25 wait until after it.
+
+| # | What | Depends on | Notes |
+|---|---|---|---|
+| 27 | Foundation | 20 | `/web` scaffold (TanStack Start, Mantine, Biome), Better Auth tables and `app` role migrations, `set-password`, login, authenticated shell, Docker image, CI, droplet deploy replacing Kinji, `/web` commands in CLAUDE.md |
+| 28 | Transactions page | 27 | Grid, filters, edit drawer (remember, optimistic concurrency on `updated_at`), delete, add |
+| 29 | Web review inbox | 28 | `needs_review` list, approve, recategorize, edit, delete |
+| 30 | Dashboard | 27 | Port of Kinji's Overview |
+| 31 | Settings | 27 | Tokens, aliases, categories (retires `db/data/categories.sql`), Telegram linking (`telegram_link_codes`, bot `/start <code>`) |
 
 ## 7. Evals and measurement
 
@@ -719,8 +748,9 @@ bot receives `/start <code>` and stores telegram user id ↔ `users.id`. Unlinke
   multi-purpose (rides, food, groceries), so it shouldn't be remembered at all; the bot's
   "Just this once" option covers it. `COS SG0002` may vary by store; revisit prefix aliases only
   for a single-purpose merchant that shows the problem.
-- TS DB library (Drizzle vs Kysely).
-- Confirm Better Auth when the web app starts (Proposed; see Web app in section 3).
+- ~~TS DB library (Drizzle vs Kysely)~~ Answered 2026-12-20: neither; plain SQL with postgres.js
+  and hand-written row types (section 3, Web app).
+- ~~Confirm Better Auth when the web app starts~~ Confirmed 2026-12-20.
 - Whether to add a custom domain for ingest later (Function URLs need CloudFront for that).
   The raw Function URL is stable for the life of the function, so it is fine in the Shortcut for now.
 
