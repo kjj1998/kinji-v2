@@ -1,4 +1,4 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { getAuth } from "./auth";
 
@@ -19,21 +19,40 @@ export async function requireUserId(
 	return session.user.id;
 }
 
-// The session of whoever sent the current request, from its cookie. Server-only.
-function currentSession() {
-	return getAuth().api.getSession({ headers: getRequest().headers });
-}
+// The session of whoever sent the current request, from its cookie. createServerOnlyFn strips the
+// body from the client bundle (and throws if called there), since route files import this module.
+const currentSession = createServerOnlyFn(() =>
+	getAuth().api.getSession({ headers: getRequest().headers }),
+);
 
 // What data-touching server functions call: the signed-in user's id, or UnauthorizedError.
 // Takes no arguments, so the id can't be supplied by the caller.
-export function requireSessionUserId(): Promise<string> {
-	return requireUserId(currentSession);
-}
+export const requireSessionUserId = createServerOnlyFn(
+	(): Promise<string> => requireUserId(currentSession),
+);
 
 // For route guards and the login page: who is signed in, or null.
 export const getSessionUserId = createServerFn({ method: "GET" }).handler(
 	async (): Promise<string | null> => {
 		const session = await currentSession();
 		return session?.user.id ?? null;
+	},
+);
+
+export interface SessionUser {
+	id: string;
+	displayName: string;
+}
+
+// For the authenticated layout: the guard and the navbar's name, in one lookup.
+export const getSessionUser = createServerFn({ method: "GET" }).handler(
+	async (): Promise<SessionUser | null> => {
+		const session = await currentSession();
+		if (!session) return null;
+		const { user } = session;
+		return {
+			id: user.id,
+			displayName: user.displayUsername ?? user.username ?? user.name,
+		};
 	},
 );

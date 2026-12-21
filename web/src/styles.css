@@ -1,16 +1,52 @@
+/* Fonts are self-hosted (spec: no third-party font CDN). */
+@import "@fontsource/schibsted-grotesk/400.css";
+@import "@fontsource/schibsted-grotesk/500.css";
+@import "@fontsource/schibsted-grotesk/600.css";
+@import "@fontsource/schibsted-grotesk/700.css";
+@import "@mantine/core/styles.css";
 
-
-* {
-  box-sizing: border-box;
+/* Noto Serif JP is only used for 金 in the logo, so only the one fontsource slice that holds it
+   (of 132) is declared; importing 800.css would ship ~10 MB of slices. */
+@font-face {
+	font-family: "Noto Serif JP";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 800;
+	src: url("../node_modules/@fontsource/noto-serif-jp/files/noto-serif-jp-116-800-normal.woff2")
+		format("woff2");
+	unicode-range: U+91D1;
 }
 
-body {
-  margin: 0;
-  font-family: system-ui, sans-serif;
+/* Sidebar links. TanStack's <Link> sets data-status="active" on the current route. */
+.kinji-nav {
+	display: block;
+	width: 100%;
+	padding: 8px 12px;
+	border-radius: 8px;
+	color: #c9cfe3; /* tokens.navText */
+	font-weight: 500;
+	font-size: 15px;
+	text-decoration: none;
+	text-align: left;
+	/* Also used on the Log out <button>: drop the browser's button look. */
+	background: none;
+	border: 0;
+	font-family: inherit;
+	cursor: pointer;
 }
 
-main {
-  width: min(42rem, calc(100% - 2rem));
-  margin: 4rem auto;
+.kinji-nav:hover {
+	background: rgba(255, 255, 255, 0.06);
+	color: #ffffff;
 }
 
+.kinji-nav:focus-visible {
+	outline: 2px solid #e6b422; /* tokens.gold */
+	outline-offset: 2px;
+}
+
+.kinji-nav[data-status="active"] {
+	background: #e6b422; /* tokens.gold */
+	color: #1b2340; /* tokens.indigo */
+	font-weight: 600;
+}
