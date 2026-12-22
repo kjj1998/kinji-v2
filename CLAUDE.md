@@ -23,6 +23,8 @@ why, what was rejected, and what is still open. Update it when a decision change
 - **Database:** Postgres on Neon (free plan, `ap-southeast-1`). Use the pooled connection string.
 - **Infra:** Terraform. AWS region `ap-southeast-1`. S3 state backend with `use_lockfile`.
 - **CI/CD:** GitHub Actions, authenticating to AWS through GitHub OIDC (no long-lived AWS keys).
+  `ci.yml` tests and deploys the Lambdas and infra; `web.yml` tests the web app, pushes its image
+  to GHCR and deploys it to the droplet over SSH.
 
 ## Repo layout
 
@@ -117,7 +119,37 @@ unset DIRECT_URL
 Never edit an applied migration; add a new file. When a query changes, check the role's grants:
 `ON CONFLICT (col)` needs SELECT on `col`, and `RETURNING` needs SELECT on the returned columns.
 
-Still to be filled in: build, test, migrate, deploy for `/web`.
+**`/web`** (TanStack Start; Node version from `mise.toml`):
+
+```sh
+npm --prefix web ci
+npm --prefix web test && npm --prefix web run typecheck && npm --prefix web run check
+npm --prefix web run build       # .output/server (Nitro) + .output/cli/set-password.mjs
+npm --prefix web run dev         # http://localhost:3000, reads web/.env
+```
+
+`web/.env` (gitignored) holds `DATABASE_URL`, `BETTER_AUTH_SECRET` (`openssl rand -base64 32`) and
+`BETTER_AUTH_URL`. Point it at a **Neon branch**, never the main branch. The web app adds no
+migrations of its own; schema changes still go through `/db/migrations`.
+
+Deploy: push to `main` touching `web/**` or `deploy/**` runs `web.yml` (test, image to
+`ghcr.io/kjj1998/kinji-v2-web`, then SSH deploy after approval in the `production` environment).
+On the droplet the stack lives in `~/kinji-v2/deploy` (`compose.yaml`: `web` + `caddy`). Its
+secrets are in `~/kinji-v2/deploy/.env`, mode 600, owned by the user that runs `docker compose`
+(the deploy SSH user; compose reads the file as that user), never in git, the image or CI:
+`DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SITE_ADDRESS`, `ACME_EMAIL`.
+
+Set or change the login password (sign-up is disabled; prompts with no echo):
+
+```sh
+cd ~/kinji-v2/deploy
+docker compose run --rm web node .output/cli/set-password.mjs --email <email> --username <name>
+```
+
+Keeping the hand-written row types honest (no ORM, no codegen): list columns explicitly (no
+`SELECT *`); copy nullability from the migration; new columns are nullable or have a default;
+when a CHECK changes, update `web/src/server/db/enums.ts`. Data queries start with
+`requireSessionUserId()`: `user_id` comes from the session, never the request.
 
 ## Conventions
 

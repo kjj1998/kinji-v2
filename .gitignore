@@ -54,3 +54,7 @@ tfplan
 
 # Brainstorming mockups (visual companion)
 .superpowers/
+
+# Droplet secrets (DATABASE_URL, BETTER_AUTH_SECRET, ...): live only on the droplet
+deploy/.env
+deploy/.env.*

@@ -1,0 +1,10 @@
+# SITE_ADDRESS and ACME_EMAIL come from the droplet's .env (via compose), so no domain or email
+# is committed. caddy_data keeps the certificates across restarts.
+{
+	email {$ACME_EMAIL}
+}
+
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}

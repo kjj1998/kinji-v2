@@ -1,0 +1,43 @@
+# The droplet's stack: the web app behind Caddy (HTTPS via Let's Encrypt).
+# Lives at ~/kinji-v2/deploy on the droplet next to a mode-600 .env (owned by the deploy user) holding
+# DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, SITE_ADDRESS and ACME_EMAIL. Never commit it.
+# Deployed by .github/workflows/web.yml: git pull, docker compose pull web, docker compose up -d.
+
+services:
+  web:
+    image: ghcr.io/kjj1998/kinji-v2-web:latest
+    restart: unless-stopped
+    env_file: .env
+    mem_limit: 256m
+    # Not published: only Caddy reaches it, over the compose network.
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    # Only the two values Caddy needs, read from .env by compose; the app's secrets stay out of
+    # this container.
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

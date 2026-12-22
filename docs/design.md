@@ -115,6 +115,24 @@ preview extension (e.g. "Markdown Preview Mermaid Support") renders it in the Ma
   says so (`PromptVersion` `2026-12-14`). The shortcut's only header is
   `Authorization`: an extra header made the request fail before it reached Lambda, with a bare
   HTML "502 Bad Gateway" and no invocation (found 2026-12-15).
+- **OCBC card SMS** (Decided 2026-12-22): charges on an OCBC card send a different alert that
+  neither filter above matches. A third automation, another copy with only the filter changed:
+  Message Contains `was charged at` (narrower than `to your card`, which bill-payment or refund
+  texts could match; OTP texts don't contain it). Same `bank_sms` body, so no backend change.
+  Example (redacted): "OCBC: SGD60.00 was charged at 10:47 on 22-Dec-26 to your card (-1234) at
+  SHAW THEATRES. If you did not make this request, please contact us ...". Includes a time and
+  the card's last 4 digits.
+- **OCBC deposit SMS** (Decided 2026-12-22): money coming into the OCBC account, mainly friends
+  paying back their share of something you paid for. A fourth automation, another copy with only
+  the filter changed: Message Contains `was deposited in your account`. Same `bank_sms` body, so
+  no backend change. Example (redacted): "OCBC: SGD 15.00 was deposited in your account (-XXXXXX)
+  at 10:54 AM on 22 Dec 2026. Log in to OCBC Online Banking for details." The alert never names
+  the payer or the purpose, so enrich reads it as an inflow `transfer` with no merchant, always
+  `needs_review`: pick the original category in the bot (a repayment is an inflow in what was
+  paid for, section 4). Remember can't help, since there is no raw merchant to key on. Every
+  deposit matches, not only repayments: salary goes to Income, moving your own money to Transfer.
+  The merchant stays "Unknown merchant"; naming it (e.g. the friend) is done in the web app's
+  transaction edit, not the bot (decided 2026-12-22: the name is only for lists and the dashboard).
 - Optional local journal: an "Append to Text File" action writing the same JSON to iCloud Drive
   before the POST, so failed requests can be replayed.
 
