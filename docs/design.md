@@ -422,14 +422,22 @@ Design rules:
   (read events and update only their progress columns; read categories; write transactions,
   links and aliases; no DELETE), `sweeper`, `app`, and a migration role.
 
-### Web app (TanStack Start on the existing droplet) (Decided 2026-12-20)
+### Web app (TanStack Start on its own droplet) (Decided 2026-12-20)
 
 Full design: `docs/superpowers/specs/2026-12-19-web-app-design.md`. Single user, a dashboard
 (Kinji's Overview, ported) and an admin portal (tokens, Telegram linking, aliases, categories),
 plus transaction editing and a web review inbox. Built in five slices (milestone 4).
 
-- Replaces Kinji on the current DigitalOcean droplet and its domain, behind Caddy. Kinji's
-  transactions are not imported; they come back later through statement reading (section 8).
+- Replaces Kinji on its domain, behind Caddy. Kinji's transactions are not imported; they come
+  back later through statement reading (section 8).
+- Hosting (changed 2026-12-22, was "Kinji's droplet"): a new droplet tracked in this repo,
+  `infra/droplet` (512 MB, sgp1, reserved IP, own state key), instead of reusing `kinji-prod`,
+  which belongs to the Kinji repo's Terraform. Found during cutover: Kinji's firewall allowed no
+  outbound 5432, so it couldn't reach Neon. The new firewall allows outbound 53, 80, 443, 5432
+  (Neon) and NTP; inbound 22 from anywhere (GitHub runners have no fixed IPs; keys only), 80, 443
+  and 443/udp. DNS is a Cloudflare A record (DNS only, not proxied, so Caddy gets its own
+  certificate), set by hand. Kinji's droplet is destroyed from the Kinji repo after cutover; its
+  R2 backup stays.
 - Data access: TanStack Start server functions query Neon directly as the `app` role, with plain
   SQL through postgres.js and hand-written row types next to each query. No ORM, no type
   codegen; the schema stays in goose migrations.

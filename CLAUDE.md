@@ -79,6 +79,21 @@ the real value is set in the console and never reaches state. Don't bump `value_
 (it resets the value to the placeholder), and don't use `value` + `ignore_changes` (refresh
 reads the decrypted value into state).
 
+**`/infra/droplet`** (the web app's DigitalOcean droplet, reserved IP and firewall; state key
+`droplet/terraform.tfstate`; not run by CI):
+
+```sh
+read -s DIGITALOCEAN_TOKEN && export DIGITALOCEAN_TOKEN   # plus AWS_PROFILE for the state bucket
+terraform -chdir=infra/droplet init
+terraform -chdir=infra/droplet plan
+terraform -chdir=infra/droplet apply
+```
+
+Needs `infra/droplet/terraform.tfvars` (gitignored) with `admin_ssh_public_key` and
+`deploy_ssh_public_key` (public keys only). cloud-init runs on first boot only and `user_data` is
+ignored afterwards: a change would replace the droplet and lose its `.env` and certificates.
+DNS (Cloudflare A record to the `ip_address` output, DNS only) is set by hand.
+
 **`/lambdas`** (Go module; run from `lambdas/`):
 
 ```sh

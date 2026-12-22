@@ -1,0 +1,50 @@
+#cloud-config
+# First boot only (main.tf ignores later changes). No secrets here: user_data is stored in state
+# and readable from the droplet's metadata service.
+package_update: true
+packages: [ca-certificates, curl, git, ufw]
+
+disable_root: true
+ssh_pwauth: false
+
+users:
+  - name: ${admin_username}
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    ssh_authorized_keys:
+      - ${admin_ssh_public_key}
+      - ${deploy_ssh_public_key}
+
+write_files:
+  # Cap container logs so they can't fill the 10 GB disk.
+  - path: /etc/docker/daemon.json
+    content: |
+      {"log-driver": "json-file", "log-opts": {"max-size": "10m", "max-file": "3"}}
+
+runcmd:
+  # Swap: a 512 MB droplet can OOM during image pulls without it.
+  - [fallocate, -l, 1G, /swapfile]
+  - [chmod, "600", /swapfile]
+  - [mkswap, /swapfile]
+  - [swapon, /swapfile]
+  - echo '/swapfile none swap sw 0 0' >> /etc/fstab
+
+  # Docker Engine + Compose plugin from Docker's apt repo.
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - usermod -aG docker ${admin_username}
+
+  # Host firewall, on top of the DigitalOcean one.
+  - ufw allow OpenSSH
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw allow 443/udp
+  - ufw --force enable
+
+  # The checkout web.yml's deploy job pulls into.
+  - git clone ${repo_url} /home/${admin_username}/kinji-v2
+  - chown -R ${admin_username}:${admin_username} /home/${admin_username}/kinji-v2

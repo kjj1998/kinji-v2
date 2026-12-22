@@ -1,0 +1,3 @@
+# Copy to terraform.tfvars (gitignored). Public keys only, one full line each.
+admin_ssh_public_key  = "ssh-ed25519 AAAA... you@laptop"
+deploy_ssh_public_key = "ssh-ed25519 AAAA... kinji-v2-deploy"
