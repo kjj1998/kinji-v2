@@ -11,6 +11,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Account struct {
+	ID                    uuid.UUID
+	UserID                uuid.UUID
+	AccountID             string
+	ProviderID            string
+	AccessToken           pgtype.Text
+	RefreshToken          pgtype.Text
+	IDToken               pgtype.Text
+	AccessTokenExpiresAt  *time.Time
+	RefreshTokenExpiresAt *time.Time
+	Scope                 pgtype.Text
+	Password              pgtype.Text
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+}
+
 type ApiToken struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
@@ -48,6 +64,17 @@ type MerchantAlias struct {
 	Merchant  string
 	Category  string
 	Origin    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type Session struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Token     string
+	ExpiresAt time.Time
+	IpAddress pgtype.Text
+	UserAgent pgtype.Text
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -94,4 +121,13 @@ type User struct {
 	DisplayUsername pgtype.Text
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+type Verification struct {
+	ID         uuid.UUID
+	Identifier string
+	Value      string
+	ExpiresAt  time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
