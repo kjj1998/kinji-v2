@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { buildAuthOptions } from "./auth";
 
 // A fake env: building the options never connects (pg.Pool connects on first query).
@@ -68,4 +68,21 @@ describe("buildAuthOptions", () => {
 		expect(options.secret).toBe("x".repeat(32));
 		expect(options.baseURL).toBe("https://example.test");
 	});
+});
+
+// Neon closes idle connections when it suspends. Without a listener, pg turns that into an
+// uncaught exception whose dump includes the host and user.
+test("a dropped idle connection is logged by code only", () => {
+	const log = vi.spyOn(console, "error").mockImplementation(() => {});
+	const dropped = Object.assign(new Error("terminating ep-secret.neon.tech"), {
+		code: "57P01",
+	});
+	try {
+		options.database.emit("error", dropped, {} as never);
+		expect(log.mock.calls).toEqual([
+			["auth: idle database connection dropped (57P01)"],
+		]);
+	} finally {
+		log.mockRestore();
+	}
 });

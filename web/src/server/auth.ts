@@ -10,11 +10,23 @@ import { type ServerEnv, serverEnv } from "./env";
 
 const timestamps = { createdAt: "created_at", updatedAt: "updated_at" };
 
+function createPool(connectionString: string): pg.Pool {
+	const pool = new pg.Pool({ connectionString, max: 3 });
+	// Neon closes idle connections when it suspends. The pool replaces them by itself, but without
+	// a listener each one is an uncaught exception, dumped with the host and user.
+	pool.on("error", (e: Error & { code?: string }) => {
+		console.error(
+			`auth: idle database connection dropped (${e.code ?? e.name})`,
+		);
+	});
+	return pool;
+}
+
 // Pure apart from creating the pool, which doesn't connect until the first query, so tests can
 // build the options from a fake env.
 export function buildAuthOptions(env: ServerEnv) {
 	return {
-		database: new pg.Pool({ connectionString: env.databaseUrl, max: 3 }),
+		database: createPool(env.databaseUrl),
 		secret: env.authSecret,
 		baseURL: env.authUrl,
 		emailAndPassword: {
