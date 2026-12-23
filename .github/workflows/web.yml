@@ -96,6 +96,8 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        # --wait fails the job if web doesn't become healthy. Caddy is restarted because git pull
+        # replaces the Caddyfile, and a running container keeps the old bind-mounted file.
         # No `set -x` and no echo of these: GitHub masks secrets, but don't rely on it.
         run: |
           install -m 700 -d ~/.ssh
@@ -104,5 +106,5 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
             "$SSH_USER@$SSH_HOST" \
-            'set -e; cd ~/kinji-v2 && git pull --ff-only && cd deploy && docker compose pull web && docker compose up -d && docker image prune -f'
+            'set -e; cd ~/kinji-v2 && git pull --ff-only && cd deploy && docker compose pull web && docker compose up -d --wait --wait-timeout 90 && docker compose restart caddy && docker image prune -f'
           rm -f ~/.ssh/deploy_key

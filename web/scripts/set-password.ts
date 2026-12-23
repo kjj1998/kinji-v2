@@ -109,6 +109,9 @@ async function main(): Promise<string> {
 				ON CONFLICT (provider_id, account_id)
 				DO UPDATE SET password = EXCLUDED.password, updated_at = now()
 			`;
+
+			// Log out everywhere: a password is often changed because the old one leaked.
+			await tx`DELETE FROM session WHERE user_id = ${user.id}`;
 		});
 	} catch (e) {
 		if (e instanceof CliError) throw e;

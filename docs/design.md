@@ -653,7 +653,7 @@ Design: `docs/superpowers/specs/2026-12-19-web-app-design.md`. Rows 24 and 25 wa
 
 | # | What | Depends on | Notes |
 |---|---|---|---|
-| 27 | Foundation | 20 | `/web` scaffold (TanStack Start, Mantine, Biome), Better Auth tables and `app` role migrations, `set-password`, login, authenticated shell, Docker image, CI, droplet deploy replacing Kinji, `/web` commands in CLAUDE.md |
+| 27 | Foundation | 20 | **Done 2026-12-22**, live at the domain and checked there (HTTPS, login, logout, login guard, sign-up refused). `/web` scaffold (TanStack Start, Mantine, Biome), Better Auth tables and `app` role migrations, `set-password`, login, authenticated shell, Docker image, CI, deploy to a new droplet (`infra/droplet`) replacing Kinji, `/web` commands in CLAUDE.md |
 | 28 | Transactions page | 27 | Grid, filters, edit drawer (remember, optimistic concurrency on `updated_at`), delete, add |
 | 29 | Web review inbox | 28 | `needs_review` list, approve, recategorize, edit, delete |
 | 30 | Dashboard | 27 | Port of Kinji's Overview |
