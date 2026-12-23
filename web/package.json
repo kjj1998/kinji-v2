@@ -11,6 +11,7 @@
     "start": "node .output/server/index.mjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:db": "bash scripts/test-db.sh",
     "typecheck": "tsc --noEmit",
     "check": "biome check .",
     "format": "biome format --write .",
