@@ -138,6 +138,12 @@ test("list: newest first", async () => {
 	expect(rows.map((t) => t.id)).toEqual([newer, older]);
 });
 
+test("list: rows at the same time have a fixed order", async () => {
+	const ids = [await seed(), await seed(), await seed()].sort().reverse();
+	const rows = await listTransactions(app, me, december);
+	expect(rows.map((t) => t.id)).toEqual(ids);
+});
+
 test("list: another user's rows never appear", async () => {
 	const theirs = await seed({ user_id: other });
 	expect(await listTransactions(app, me, december)).toEqual([]);
@@ -390,6 +396,31 @@ test("add: a confirmed SGD row, and only one however often it is sent", async ()
 		card: null,
 		confidence: null,
 	});
+});
+
+test("add: sent again with a correction, the correction wins", async () => {
+	const id = "0190a000-0000-7000-8000-000000000001";
+	expect(await addTransaction(app, me, id, values)).toBe("saved");
+	const corrected = { ...values, amountCents: 750, notes: null };
+	expect(await addTransaction(app, me, id, corrected)).toBe("saved");
+	expect(await listTransactions(app, me, december)).toHaveLength(1);
+	expect(await stored(id)).toMatchObject({ amount_cents: 750, notes: null });
+});
+
+test("add: sent again after the row was edited elsewhere, the edit stays", async () => {
+	const id = "0190a000-0000-7000-8000-000000000001";
+	await addTransaction(app, me, id, values);
+	// As the bot's CorrectCategory does.
+	await admin`UPDATE transactions SET category = 'Travel', reviewed_at = now(), updated_at = now() WHERE id = ${id}`;
+	expect(await addTransaction(app, me, id, values)).toBe("changed");
+	expect((await stored(id))?.category).toBe("Travel");
+});
+
+test("add: another user's id is out of reach", async () => {
+	const id = await seed({ user_id: other });
+	const before = await stored(id);
+	expect(await addTransaction(app, me, id, values)).toBe("gone");
+	expect(await stored(id)).toEqual(before);
 });
 
 test("months: distinct SGT months, newest first", async () => {

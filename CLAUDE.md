@@ -134,11 +134,15 @@ unset DIRECT_URL
 Never edit an applied migration; add a new file. When a query changes, check the role's grants:
 `ON CONFLICT (col)` needs SELECT on `col`, and `RETURNING` needs SELECT on the returned columns.
 
+After adding a migration, also run `npm --prefix web run test:db`: CI only runs it when `web/**`,
+`deploy/**` or `web.yml` changes.
+
 **`/web`** (TanStack Start; Node version from `mise.toml`):
 
 ```sh
 npm --prefix web ci
 npm --prefix web test && npm --prefix web run typecheck && npm --prefix web run check
+npm --prefix web run test:db     # SQL tests on a throwaway Postgres (Docker + goose), never Neon
 npm --prefix web run build       # .output/server (Nitro) + .output/cli/set-password.mjs
 npm --prefix web run dev         # http://localhost:3000, reads web/.env
 ```

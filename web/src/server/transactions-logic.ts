@@ -49,8 +49,7 @@ export interface CreateInput {
 }
 
 type Invalid = { result: "invalid"; errors: FormErrors };
-export type CreateResult = { result: "saved" } | Invalid;
-export type SaveResult = CreateResult | { result: Conflict };
+export type SaveResult = { result: "saved" | Conflict } | Invalid;
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 // timestamptz as Postgres prints it, e.g. 2026-12-23 10:00:00.123456+00
@@ -161,13 +160,12 @@ export async function createFromForm(
 	sql: postgres.Sql,
 	userId: string,
 	{ id, form }: CreateInput,
-): Promise<CreateResult> {
+): Promise<SaveResult> {
 	const checked = validateForm(form);
 	if (!checked.ok) return { result: "invalid", errors: checked.errors };
-	return orMissingCategory(async () => {
-		await addTransaction(sql, userId, id, checked.values);
-		return { result: "saved" as const };
-	});
+	return orMissingCategory(async () => ({
+		result: await addTransaction(sql, userId, id, checked.values),
+	}));
 }
 
 // The category can be deleted or renamed while the drawer is open. It is the only foreign key

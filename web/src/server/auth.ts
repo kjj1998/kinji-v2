@@ -6,6 +6,7 @@ import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { username } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import pg from "pg";
+import { describeError } from "./describe-error";
 import { type ServerEnv, serverEnv } from "./env";
 
 const timestamps = { createdAt: "created_at", updatedAt: "updated_at" };
@@ -14,12 +15,20 @@ function createPool(connectionString: string): pg.Pool {
 	const pool = new pg.Pool({ connectionString, max: 3 });
 	// Neon closes idle connections when it suspends. The pool replaces them by itself, but without
 	// a listener each one is an uncaught exception, dumped with the host and user.
-	pool.on("error", (e: Error & { code?: string }) => {
+	pool.on("error", (e) => {
 		console.error(
-			`auth: idle database connection dropped (${e.code ?? e.name})`,
+			`auth: idle database connection dropped (${describeError(e)})`,
 		);
 	});
 	return pool;
+}
+
+// Better Auth logs the errors it catches in full, including the database's address. Sometimes the
+// error is the message itself.
+function log(_level: string, message: unknown, ...details: unknown[]) {
+	const error = [message, ...details].find((d) => d instanceof Error);
+	const text = typeof message === "string" && message ? message : "error";
+	console.error(`auth: ${text}${error ? ` (${describeError(error)})` : ""}`);
 }
 
 // Pure apart from creating the pool, which doesn't connect until the first query, so tests can
@@ -29,6 +38,7 @@ export function buildAuthOptions(env: ServerEnv) {
 		database: createPool(env.databaseUrl),
 		secret: env.authSecret,
 		baseURL: env.authUrl,
+		logger: { log },
 		emailAndPassword: {
 			enabled: true,
 			disableSignUp: true,

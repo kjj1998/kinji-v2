@@ -3,6 +3,7 @@
 // the browser, and database errors can hold hostnames or the row's values.
 
 import { isRedirect, redirect } from "@tanstack/react-router";
+import { describeError } from "./describe-error";
 import { UnauthorizedError } from "./session";
 
 export const DATABASE_ERROR =
@@ -22,16 +23,7 @@ export async function runAsUser<T>(
 				search: { redirect: "/transactions" },
 			});
 		}
-		console.error(`data: request failed (${describe(e)})`);
+		console.error(`data: request failed (${describeError(e)})`);
 		throw new Error(DATABASE_ERROR);
 	}
-}
-
-// The SQLSTATE or network code; for anything else the error's type and where it was thrown. Never
-// its message.
-function describe(e: unknown): string {
-	if (!(e instanceof Error)) return "unknown";
-	if ("code" in e && typeof e.code === "string") return e.code;
-	const frame = e.stack?.split("\n").find((line) => /^\s+at /.test(line));
-	return `${e.name}${frame ? ` ${frame.trim()}` : ""}`;
 }

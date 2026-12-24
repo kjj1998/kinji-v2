@@ -86,3 +86,24 @@ test("a dropped idle connection is logged by code only", () => {
 		log.mockRestore();
 	}
 });
+
+// Better Auth logs the errors it catches in full: address, stack and all.
+test("Better Auth's own errors are logged without details", () => {
+	const log = vi.spyOn(console, "error").mockImplementation(() => {});
+	const failed = Object.assign(
+		new Error("connect ECONNREFUSED ep-secret.neon.tech:5432"),
+		{ code: "ECONNREFUSED" },
+	);
+	try {
+		options.logger.log("error", "INTERNAL_SERVER_ERROR", failed);
+		options.logger.log("error", failed as never);
+		options.logger.log("error", "Failed to get session");
+		expect(log.mock.calls).toEqual([
+			["auth: INTERNAL_SERVER_ERROR (ECONNREFUSED)"],
+			["auth: error (ECONNREFUSED)"],
+			["auth: Failed to get session"],
+		]);
+	} finally {
+		log.mockRestore();
+	}
+});

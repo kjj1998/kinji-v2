@@ -184,21 +184,35 @@ export async function deleteTransaction(
 	return result.count > 0 ? "deleted" : conflict(sql, userId, id);
 }
 
-// The caller picks the id, so sending the same form twice adds one row.
+// The caller picks the id, so sending the form again adds no second row. When the first answer got
+// lost, the form may have been corrected since: the newer values win, unless the row has been edited
+// elsewhere in the meantime (every edit sets reviewed_at).
 export async function addTransaction(
 	sql: postgres.Sql,
 	userId: string,
 	id: string,
 	values: TransactionValues,
-): Promise<void> {
-	await sql`
+): Promise<"saved" | Conflict> {
+	const result = await sql`
 		INSERT INTO transactions
 			(id, user_id, occurred_at, merchant, amount_cents, currency, direction, category, status, notes)
 		VALUES
 			(${id}, ${userId}, ${values.occurredAt}::text::timestamptz, ${values.merchant},
 			 ${values.amountCents}, 'SGD', ${values.direction}, ${values.category}, 'confirmed',
 			 ${values.notes})
-		ON CONFLICT (id) DO NOTHING`;
+		ON CONFLICT (id) DO UPDATE
+		SET occurred_at  = EXCLUDED.occurred_at,
+		    merchant     = EXCLUDED.merchant,
+		    amount_cents = EXCLUDED.amount_cents,
+		    direction    = EXCLUDED.direction,
+		    category     = EXCLUDED.category,
+		    notes        = EXCLUDED.notes,
+		    updated_at   = now()
+		WHERE transactions.user_id = EXCLUDED.user_id
+			AND transactions.status = 'confirmed'
+			AND transactions.merchant_raw IS NULL
+			AND transactions.reviewed_at IS NULL`;
+	return result.count > 0 ? "saved" : conflict(sql, userId, id);
 }
 
 // Why a write matched no row.

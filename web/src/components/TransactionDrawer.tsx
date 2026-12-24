@@ -3,6 +3,7 @@ import {
 	Button,
 	Checkbox,
 	Drawer,
+	Fieldset,
 	Group,
 	Input,
 	Modal,
@@ -22,6 +23,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import type { Month } from "../lib/sgt";
 import { statusLabel } from "../lib/transaction-display";
 import {
 	categoryOptions,
@@ -54,8 +56,9 @@ export interface TransactionDrawerProps {
 	mode: DrawerMode;
 	categories: CategoryRow[];
 	onClose: () => void;
-	// Something was saved, deleted, or found to have changed: reload the list.
-	onDone: () => void;
+	// Something was saved, deleted, or found to have changed: reload the list. After adding, addedIn
+	// is the new row's month, which may not be the one on screen.
+	onDone: (addedIn?: Month) => void;
 }
 
 // Adds or edits one transaction. Shared by /transactions and /review.
@@ -69,13 +72,35 @@ export function TransactionDrawer({
 	// Written by the form as it happens. A ref, not state: Escape right after a keystroke has to see
 	// the change even when the browser is too slow to have redrawn.
 	const status = useRef<FormStatus>("clean");
-	const [confirming, setConfirming] = useState(false);
+	// A request failed on the way, so it may have been carried out: reload the list on closing.
+	const unsure = useRef(false);
+	const [confirming, setConfirming] = useState<Confirming>(null);
+	const oncePerEvent = useOncePerEvent();
+
+	// A new form for every opening. The old one stays mounted while the drawer slides shut, and
+	// reopening within that time would otherwise bring it back: the wrong row, or the last added id.
+	const [opening, setOpening] = useState({ opened, count: 0 });
+	if (opened !== opening.opened)
+		setOpening({ opened, count: opening.count + (opened ? 1 : 0) });
+
+	function close() {
+		setConfirming(null);
+		onClose();
+		if (unsure.current) onDone();
+		unsure.current = false;
+	}
 
 	// Escape, the X and a click outside all come here.
 	function askToClose() {
-		if (status.current === "clean") onClose();
-		else if (status.current === "changed") setConfirming(true);
+		// The key press is for the dialog on top.
+		if (confirming) return;
+		oncePerEvent(() => {
+			if (status.current === "clean") close();
+			else if (status.current === "changed") setConfirming("discard");
+		});
 	}
+
+	const cancelConfirm = () => oncePerEvent(() => setConfirming(null));
 
 	return (
 		<>
@@ -89,26 +114,42 @@ export function TransactionDrawer({
 				styles={{ title: { fontWeight: 700, fontSize: 20 } }}
 			>
 				<DrawerForm
+					key={opening.count}
 					mode={mode}
 					categories={categories}
 					status={status}
-					onClose={onClose}
+					unsure={unsure}
+					confirmingDelete={confirming === "delete"}
+					onAskDelete={() => setConfirming("delete")}
+					onCancelDelete={cancelConfirm}
+					onClose={close}
 					onDone={onDone}
 				/>
 			</Drawer>
 			<Confirm
-				opened={confirming}
+				opened={confirming === "discard"}
 				title="Discard your changes?"
 				action="Discard"
 				cancel="Keep editing"
-				onCancel={() => setConfirming(false)}
-				onConfirm={() => {
-					setConfirming(false);
-					onClose();
-				}}
+				onCancel={cancelConfirm}
+				onConfirm={close}
 			/>
 		</>
 	);
+}
+
+type Confirming = "discard" | "delete" | null;
+
+// The drawer and the dialogs each listen for Escape on the window, so one key press reaches them
+// all: the one that opens a dialog would also close it. Runs only the first action per event.
+function useOncePerEvent() {
+	const last = useRef<Event>(undefined);
+	return (action: () => void) => {
+		const event = window.event;
+		if (event && event === last.current) return;
+		last.current = event;
+		action();
+	};
 }
 
 type FormStatus = "clean" | "changed" | "busy";
@@ -119,13 +160,21 @@ interface DrawerFormProps
 		"mode" | "categories" | "onClose" | "onDone"
 	> {
 	status: RefObject<FormStatus>;
+	unsure: RefObject<boolean>;
+	confirmingDelete: boolean;
+	onAskDelete: () => void;
+	onCancelDelete: () => void;
 }
 
-// Mounted each time the drawer opens, so its state starts fresh.
+// Mounted afresh each time the drawer opens (see its key).
 function DrawerForm({
 	mode,
 	categories,
 	status,
+	unsure,
+	confirmingDelete,
+	onAskDelete,
+	onCancelDelete,
 	onClose,
 	onDone,
 }: DrawerFormProps) {
@@ -139,7 +188,6 @@ function DrawerForm({
 	const [notice, setNotice] = useState<string | null>(null);
 	const [pending, setPending] = useState<"save" | "delete" | null>(null);
 	const [deleted, setDeleted] = useState(false);
-	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	// The new row's id. Made once per opening, so sending the form again can't add a second row.
 	const [newId] = useState(() => crypto.randomUUID());
 	const busy = useRef(false);
@@ -164,13 +212,13 @@ function DrawerForm({
 		};
 	}, [status]);
 
-	// After a refused save, go to the first field to fix.
+	// After a refused save, go to the first field to fix, once the fields are unlocked.
 	useEffect(() => {
-		if (Object.keys(errors).length > 0)
+		if (!pending && Object.keys(errors).length > 0)
 			formRef.current
 				?.querySelector<HTMLElement>('[aria-invalid="true"]')
 				?.focus();
-	}, [errors]);
+	}, [errors, pending]);
 
 	function set(field: keyof TransactionForm, value: string) {
 		status.current = "changed";
@@ -192,16 +240,18 @@ function DrawerForm({
 		try {
 			await work();
 		} catch {
-			setNotice(`${failure} Check your connection, or try again in a minute.`);
+			unsure.current = true;
+			setNotice(failure);
 		} finally {
 			busy.current = false;
 			setPending(null);
 		}
 	}
 
-	function finish() {
+	function finish(addedIn?: Month) {
+		unsure.current = false;
 		onClose();
-		onDone();
+		onDone(addedIn);
 	}
 
 	function showDeleted() {
@@ -209,7 +259,8 @@ function DrawerForm({
 		onDone();
 	}
 
-	async function showLatest(id: string) {
+	// wasUnsure: the last try may be what changed the row.
+	async function showLatest(id: string, wasUnsure: boolean) {
 		const latest = await load({ data: { id } });
 		if (latest === undefined) return;
 		if (latest === null) return showDeleted();
@@ -220,8 +271,11 @@ function DrawerForm({
 		setErrors({});
 		setRemember(false);
 		setNotice(
-			"This transaction changed somewhere else, maybe in Telegram. Here's the latest version.",
+			wasUnsure
+				? "Your last try may have gone through. Here's the latest version."
+				: "This transaction changed somewhere else, maybe in Telegram. Here's the latest version.",
 		);
+		unsure.current = false;
 		onDone();
 	}
 
@@ -231,7 +285,12 @@ function DrawerForm({
 		setErrors(checked.ok ? {} : checked.errors);
 		if (!checked.ok) return;
 
-		return send("save", "Couldn't save this.", async () => {
+		// The drawer sends an added row's id again, so a second try can't duplicate it.
+		const failure = row
+			? "Couldn't save this. Check your connection, or try again in a minute."
+			: "Couldn't confirm that this saved. Try again in a minute: it won't be added twice.";
+		return send("save", failure, async () => {
+			const wasUnsure = unsure.current;
 			const answer = row
 				? await save({
 						data: {
@@ -244,20 +303,24 @@ function DrawerForm({
 				: await create({ data: { id: newId, form } });
 			if (!answer) return;
 			if (answer.result === "invalid") setErrors(answer.errors);
-			else if (answer.result === "saved") finish();
+			else if (answer.result === "saved")
+				finish(row ? undefined : form.occurredAt.slice(0, 7));
 			else if (answer.result === "gone") showDeleted();
-			else if (row) await showLatest(row.id);
+			else await showLatest(row?.id ?? newId, wasUnsure);
 		});
 	}
 
 	function onDelete() {
-		setConfirmingDelete(false);
+		onCancelDelete();
 		if (!row) return;
 		const { id, version } = row;
-		return send("delete", "Couldn't delete this.", async () => {
+		const failure =
+			"Couldn't delete this. Check your connection, or try again in a minute.";
+		return send("delete", failure, async () => {
+			const wasUnsure = unsure.current;
 			const answer = await remove({ data: { id, version } });
 			if (!answer) return;
-			if (answer.result === "changed") await showLatest(id);
+			if (answer.result === "changed") await showLatest(id, wasUnsure);
 			// "gone": someone else deleted it first, which is what was asked for.
 			else finish();
 		});
@@ -284,75 +347,80 @@ function DrawerForm({
 						</Text>
 					</Alert>
 				)}
-				<TextInput
-					label="Merchant"
-					placeholder={
-						row ? (row.merchantRaw ?? "Unknown merchant") : "Optional"
-					}
-					value={form.merchant}
-					onChange={(e) => set("merchant", e.currentTarget.value)}
-					error={errors.merchant}
-					data-autofocus
-				/>
-				<Select
-					label="Category"
-					placeholder="Pick a category"
-					data={categoryOptions(categories)}
-					value={form.category || null}
-					onChange={(value) => set("category", value ?? "")}
-					error={errors.category}
-					searchable
-					// Focused after a refused save: an open list would cover the other errors.
-					openOnFocus={false}
-				/>
-				<Input.Wrapper label="Direction" error={errors.direction}>
-					<SegmentedControl
-						fullWidth
-						aria-label="Direction"
-						data={[
-							{ value: "outflow", label: "Money out" },
-							{ value: "inflow", label: "Money in" },
-						]}
-						value={form.direction}
-						onChange={(value) => set("direction", value)}
-					/>
-				</Input.Wrapper>
-				<TextInput
-					label={
-						row && row.currency !== "SGD"
-							? `Amount (${row.currency})`
-							: "Amount"
-					}
-					leftSection={!row || row.currency === "SGD" ? "$" : undefined}
-					inputMode="decimal"
-					autoComplete="off"
-					value={form.amount}
-					onChange={(e) => set("amount", e.currentTarget.value)}
-					error={errors.amount}
-				/>
-				<TextInput
-					label="Date and time"
-					description="Singapore time"
-					type="datetime-local"
-					value={form.occurredAt}
-					onChange={(e) => set("occurredAt", e.currentTarget.value)}
-					error={errors.occurredAt}
-				/>
-				<Textarea
-					label="Notes"
-					autosize
-					minRows={2}
-					value={form.notes}
-					onChange={(e) => set("notes", e.currentTarget.value)}
-					error={errors.notes}
-				/>
-				{rememberOffered && (
-					<Checkbox
-						label={`Use this merchant and category for future payments from ${row.merchantRaw?.trim()}`}
-						checked={remember}
-						onChange={(e) => setRemember(e.currentTarget.checked)}
-					/>
-				)}
+				{/* Locked while saving: anything typed then would be lost when the drawer closes. */}
+				<Fieldset variant="unstyled" disabled={pending !== null}>
+					<Stack gap="md">
+						<TextInput
+							label="Merchant"
+							placeholder={
+								row ? (row.merchantRaw ?? "Unknown merchant") : "Optional"
+							}
+							value={form.merchant}
+							onChange={(e) => set("merchant", e.currentTarget.value)}
+							error={errors.merchant}
+							data-autofocus
+						/>
+						<Select
+							label="Category"
+							placeholder="Pick a category"
+							data={categoryOptions(categories)}
+							value={form.category || null}
+							onChange={(value) => set("category", value ?? "")}
+							error={errors.category}
+							searchable
+							// Focused after a refused save: an open list would cover the other errors.
+							openOnFocus={false}
+						/>
+						<Input.Wrapper label="Direction" error={errors.direction}>
+							<SegmentedControl
+								fullWidth
+								aria-label="Direction"
+								data={[
+									{ value: "outflow", label: "Money out" },
+									{ value: "inflow", label: "Money in" },
+								]}
+								value={form.direction}
+								onChange={(value) => set("direction", value)}
+							/>
+						</Input.Wrapper>
+						<TextInput
+							label={
+								row && row.currency !== "SGD"
+									? `Amount (${row.currency})`
+									: "Amount"
+							}
+							leftSection={!row || row.currency === "SGD" ? "$" : undefined}
+							inputMode="decimal"
+							autoComplete="off"
+							value={form.amount}
+							onChange={(e) => set("amount", e.currentTarget.value)}
+							error={errors.amount}
+						/>
+						<TextInput
+							label="Date and time"
+							description="Singapore time"
+							type="datetime-local"
+							value={form.occurredAt}
+							onChange={(e) => set("occurredAt", e.currentTarget.value)}
+							error={errors.occurredAt}
+						/>
+						<Textarea
+							label="Notes"
+							autosize
+							minRows={2}
+							value={form.notes}
+							onChange={(e) => set("notes", e.currentTarget.value)}
+							error={errors.notes}
+						/>
+						{rememberOffered && (
+							<Checkbox
+								label={`Use this merchant and category for future payments from ${row.merchantRaw?.trim()}`}
+								checked={remember}
+								onChange={(e) => setRemember(e.currentTarget.checked)}
+							/>
+						)}
+					</Stack>
+				</Fieldset>
 				{row && <Details row={row} />}
 				<Group justify="space-between" mt="xs">
 					<Button
@@ -368,7 +436,7 @@ function DrawerForm({
 							color="beni"
 							loading={pending === "delete"}
 							disabled={pending === "save"}
-							onClick={() => setConfirmingDelete(true)}
+							onClick={onAskDelete}
 						>
 							Delete
 						</Button>
@@ -380,7 +448,7 @@ function DrawerForm({
 				title="Delete this transaction?"
 				action="Delete"
 				cancel="Cancel"
-				onCancel={() => setConfirmingDelete(false)}
+				onCancel={onCancelDelete}
 				onConfirm={onDelete}
 			>
 				This can't be undone.

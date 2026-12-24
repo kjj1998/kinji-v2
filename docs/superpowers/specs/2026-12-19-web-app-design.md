@@ -170,10 +170,12 @@ Definitions, all for the selected SGT month, SGD only:
 - AG Grid, as in Kinji: columns date (SGT), merchant, category, amount (`+` and green for
   inflows), status, notes. Filters: month (default current), category, merchant text. Sorted
   newest first. Read-only cells; clicking a row opens the **edit drawer**.
+  Below 960 px, each row is merchant over category and date, plus the amount.
 - **Edit drawer** (Mantine Drawer), shared with `/review`. Fields: merchant, category (any),
   amount (dollars), direction, date and time (SGT), notes. Read-only: `merchant_raw`, card,
   currency, status, `llm_category`.
-- **Save** writes the changed fields, sets `reviewed_at = now()` and `updated_at = now()`, and
+- **Save** needs a category and an amount above 0 (a row saved without a category would leave the
+  inbox and count in no total). It writes the changed fields, sets `reviewed_at = now()` and `updated_at = now()`, and
   moves `needs_review` to `provisional` (any other status is unchanged). This matches the bot's
   `CorrectCategory`.
 - **Remember checkbox**, shown when merchant or category changed: upserts `merchant_aliases`
@@ -188,7 +190,9 @@ Definitions, all for the selected SGT month, SGD only:
 - **Delete:** a confirm dialog, then a hard `DELETE`. Its `transaction_sources` rows go with it
   (FK cascade); capture events stay. This also loses the row's `llm_category` label.
 - **Add:** the same drawer, empty. Inserts with `status = 'confirmed'`, `currency = 'SGD'`,
-  `merchant_raw`, `card` and `confidence` NULL. No capture event and no source link.
+  `merchant_raw`, `card` and `confidence` NULL. No capture event and no source link. The drawer
+  makes the id, so a retry never adds a second row: it updates the first one, unless that was
+  edited elsewhere meanwhile.
 
 ### Review (`/review`)
 

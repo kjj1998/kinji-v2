@@ -21,7 +21,7 @@ import {
 	type DrawerMode,
 	TransactionDrawer,
 } from "../../components/TransactionDrawer";
-import { monthLabel } from "../../lib/sgt";
+import { type Month, monthLabel } from "../../lib/sgt";
 import {
 	hasFilters,
 	parseTransactionsSearch,
@@ -73,6 +73,13 @@ function TransactionsPage() {
 	function clearFilters() {
 		merchant.reset();
 		return setFilter({ category: undefined, merchant: undefined });
+	}
+
+	// A new row that this month or these filters would hide looks like it wasn't added, so go to it.
+	function showChanges(addedIn?: Month) {
+		if (addedIn && (addedIn !== month || hasFilters(search)))
+			return navigate({ search: { month: addedIn } });
+		return router.invalidate();
 	}
 
 	return (
@@ -148,7 +155,7 @@ function TransactionsPage() {
 				mode={mode}
 				categories={categories}
 				onClose={drawer.close}
-				onDone={() => router.invalidate()}
+				onDone={showChanges}
 			/>
 		</Stack>
 	);
