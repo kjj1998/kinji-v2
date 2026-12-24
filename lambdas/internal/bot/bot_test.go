@@ -96,7 +96,7 @@ func (f *fakeService) ReviewTransaction(_ context.Context, userID, txnID uuid.UU
 }
 
 // Approve matches ApproveTransaction: zero rows updated (missing or not needs_review) is
-// ErrAlreadyReviewed.
+// ErrAlreadyReviewed, and one without a category is ErrNoCategory.
 func (f *fakeService) Approve(_ context.Context, userID, txnID uuid.UUID) error {
 	if err := f.called("Approve"); err != nil {
 		return err
@@ -104,6 +104,9 @@ func (f *fakeService) Approve(_ context.Context, userID, txnID uuid.UUID) error 
 	row, ok := f.rows[txnID]
 	if !ok || row.Status != "needs_review" {
 		return review.ErrAlreadyReviewed
+	}
+	if !row.Category.Valid {
+		return review.ErrNoCategory
 	}
 	row.Status = "provisional"
 	f.rows[txnID] = row
@@ -416,7 +419,7 @@ func wantReviewMessages(t *testing.T, page review.PendingPage) []sentMessage {
 	t.Helper()
 	want := []sentMessage{{testChatID, formatReviewHeader(page.Total), nil}}
 	for _, item := range page.Items {
-		kb, err := cardKeyboard(item.ID)
+		kb, err := cardKeyboard(pendingRow(item))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -776,6 +779,25 @@ func TestTaps(t *testing.T) {
 		e.handleOK(t, tapUpdate("a:"+id))
 		checkEdits(t, e.sender.edits, edit(formatResolved(row, toastAlreadyReviewed), nil))
 		checkAnswer(t, e.sender.answers, toastAlreadyReviewed)
+		e.noLogs(t)
+	})
+
+	// Cards sent before Approve was left off them still have the button.
+	t.Run("approve without a category opens the picker", func(t *testing.T) {
+		e := tapEnv(t)
+		row := e.svc.rows[testTxnID]
+		row.Category = pgtype.Text{}
+		e.svc.rows[testTxnID] = row
+		e.handleOK(t, tapUpdate("a:"+id))
+		picker, err := categoryKeyboard(testTxnID, e.svc.categories[row.Direction])
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkEdits(t, e.sender.edits, edit(formatCard(row)+"\n\nPick a category:", picker))
+		checkAnswer(t, e.sender.answers, toastNoCategory)
+		if got := e.svc.rows[testTxnID].Status; got != "needs_review" {
+			t.Errorf("status = %q, want needs_review", got)
+		}
 		e.noLogs(t)
 	})
 

@@ -73,7 +73,7 @@ func wantAlertFailures(t *testing.T, resp events.SQSEventResponse, want ...strin
 // wantCard is the message the alert for row should send.
 func wantCard(t *testing.T, row db.GetTransactionForReviewRow) sentMessage {
 	t.Helper()
-	kb, err := cardKeyboard(row.ID)
+	kb, err := cardKeyboard(row)
 	if err != nil {
 		t.Fatal(err)
 	}

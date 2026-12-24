@@ -71,7 +71,7 @@ func (h *Handler) sendAlert(ctx context.Context, alert queue.ReviewAlert) error 
 		return nil
 	}
 
-	keyboard, err := cardKeyboard(txnForReview.ID)
+	keyboard, err := cardKeyboard(txnForReview)
 	if err != nil {
 		h.Log.WarnContext(ctx, "card keyboard: %w", "err", err)
 		return nil

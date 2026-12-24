@@ -15,6 +15,7 @@ import (
 // Toasts are the short popups shown after a tap (AnswerCallbackQuery text).
 const (
 	toastAlreadyReviewed = "Already reviewed"
+	toastNoCategory      = "Pick a category first"
 	toastNotFound        = "Transaction not found"
 	toastBadButton       = "This button no longer works"
 	toastFailed          = "Something went wrong"
@@ -66,9 +67,16 @@ func tapToast(err error) string {
 	return toastFailed
 }
 
-// tapApprove approves the card's transaction and redraws it without buttons.
+// tapApprove approves the card's transaction and redraws it without buttons. With no category to
+// approve it opens the picker instead: older cards in the chat still have the button.
 func (h *Handler) tapApprove(ctx context.Context, userID uuid.UUID, msg *telegram.Message, cb callback) (string, error) {
 	approveErr := h.Service.Approve(ctx, userID, cb.TxnID)
+	if errors.Is(approveErr, review.ErrNoCategory) {
+		if _, err := h.tapPick(ctx, userID, msg, cb); err != nil {
+			return "", err
+		}
+		return toastNoCategory, nil
+	}
 	if approveErr != nil && !errors.Is(approveErr, review.ErrAlreadyReviewed) {
 		return "", approveErr
 	}

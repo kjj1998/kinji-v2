@@ -24,7 +24,8 @@ WHERE user_id = sqlc.arg(user_id) AND id = sqlc.arg(id);
 -- name: ApproveTransaction :execrows
 UPDATE transactions
 SET status = 'provisional', reviewed_at = now(), updated_at = now()
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND status = 'needs_review';
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND status = 'needs_review'
+    AND category IS NOT NULL;
 
 -- name: CorrectCategory :execrows
 UPDATE transactions

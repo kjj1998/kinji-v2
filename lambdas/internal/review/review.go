@@ -17,6 +17,7 @@ import (
 var (
 	ErrAlreadyReviewed = errors.New("transaction already reviewed")
 	ErrNotFound        = errors.New("transaction not found")
+	ErrNoCategory      = errors.New("transaction has no category")
 )
 
 // pageSize is how many review cards /review sends at once.
@@ -65,6 +66,8 @@ func (s *Service) TransactionsPendingReview(ctx context.Context, userID uuid.UUI
 	}, nil
 }
 
+// Approve accepts the suggested category. Without one it returns ErrNoCategory: the transaction would
+// leave the review list and still count in no total.
 func (s *Service) Approve(ctx context.Context, userID, txnID uuid.UUID) error {
 	txns, err := s.Store.ApproveTransaction(ctx, db.ApproveTransactionParams{
 		ID:     txnID,
@@ -74,11 +77,19 @@ func (s *Service) Approve(ctx context.Context, userID, txnID uuid.UUID) error {
 		return fmt.Errorf("approve: %w", err)
 	}
 
-	if txns == 0 {
-		return ErrAlreadyReviewed
+	if txns > 0 {
+		return nil
 	}
 
-	return nil
+	txn, err := s.ReviewTransaction(ctx, userID, txnID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if err == nil && txn.Status == "needs_review" && !txn.Category.Valid {
+		return ErrNoCategory
+	}
+
+	return ErrAlreadyReviewed
 }
 
 // ReviewTransaction gets a userID's transaction for review

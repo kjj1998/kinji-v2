@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/telegram"
 )
 
@@ -136,13 +137,24 @@ func button(text string, c callback) (telegram.InlineKeyboardButton, error) {
 	return telegram.InlineKeyboardButton{Text: text, CallbackData: data}, nil
 }
 
-// cardKeyboard is the two buttons under a review card: [Approve] [Change category].
-func cardKeyboard(txnID uuid.UUID) (*telegram.InlineKeyboardMarkup, error) {
-	approve, err := button("✅ Approve", callback{Action: actApprove, TxnID: txnID})
+// cardKeyboard is the buttons under a review card: [Approve] [Change category], or only
+// [Pick a category] when there is none to approve.
+func cardKeyboard(txn db.GetTransactionForReviewRow) (*telegram.InlineKeyboardMarkup, error) {
+	if !txn.Category.Valid {
+		pick, err := button("✏️ Pick a category", callback{Action: actPick, TxnID: txn.ID})
+		if err != nil {
+			return nil, err
+		}
+		return &telegram.InlineKeyboardMarkup{
+			InlineKeyboard: [][]telegram.InlineKeyboardButton{{pick}},
+		}, nil
+	}
+
+	approve, err := button("✅ Approve", callback{Action: actApprove, TxnID: txn.ID})
 	if err != nil {
 		return nil, err
 	}
-	change, err := button("✏️ Change category", callback{Action: actPick, TxnID: txnID})
+	change, err := button("✏️ Change category", callback{Action: actPick, TxnID: txn.ID})
 	if err != nil {
 		return nil, err
 	}

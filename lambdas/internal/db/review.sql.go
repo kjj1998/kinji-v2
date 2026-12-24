@@ -17,6 +17,7 @@ const approveTransaction = `-- name: ApproveTransaction :execrows
 UPDATE transactions
 SET status = 'provisional', reviewed_at = now(), updated_at = now()
 WHERE id = $1 AND user_id = $2 AND status = 'needs_review'
+    AND category IS NOT NULL
 `
 
 type ApproveTransactionParams struct {

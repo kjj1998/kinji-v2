@@ -360,6 +360,8 @@ Design rules:
 - **Approve** moves `needs_review` to `provisional` (reviewed, not yet matched to a statement);
   `confirmed` stays reserved for statement reconciliation. Approve and Change category also set
   `reviewed_at` (row 20), the only record that you checked it.
+  A payment without a category can't be approved, in the bot or on the web: it would leave the
+  review list and still count in no total. Its card offers only [Pick a category].
 - **Infrastructure:** a Go Lambda behind a Function URL as Telegram's webhook, no always-on
   compute. It checks Telegram's `X-Telegram-Bot-Api-Secret-Token` header, then looks the sender's
   Telegram user ID up in `telegram_links` (Decided 2026-12-06) to get their `users.id`; unlinked
@@ -656,7 +658,7 @@ Design: `docs/superpowers/specs/2026-12-19-web-app-design.md`. Rows 24 and 25 wa
 | 27 | Foundation | 20 | **Done 2026-12-22**, live at the domain and checked there (HTTPS, login, logout, login guard, sign-up refused). `/web` scaffold (TanStack Start, Mantine, Biome), Better Auth tables and `app` role migrations, `set-password`, login, authenticated shell, Docker image, CI, deploy to a new droplet (`infra/droplet`) replacing Kinji, `/web` commands in CLAUDE.md |
 | 28 | Transactions page | 27 | **Done 2026-12-24**, live, confirmed by the owner (`docs/superpowers/plans/2026-12-23-web-transactions.md`). Grid, filters in the URL, edit drawer (rename, recategorize, remember, optimistic concurrency on `updated_at`), delete, add. SQL is tested on a throwaway Postgres as the `app` role (`npm run test:db`), also in CI |
 | 29 | Web review inbox | 28 | **Done 2026-12-24**, live (`docs/superpowers/plans/2026-12-24-web-review.md`). `needs_review` cards: approve, recategorize (remember), edit in the shared drawer, delete; count in the sidebar. A failed refresh keeps the page and unsaved edits; login returns to the page you were on |
-| 30 | Dashboard | 27 | Port of Kinji's Overview |
+| 30 | Dashboard | 27 | **Done 2026-12-24**, live (`docs/superpowers/plans/2026-12-24-web-dashboard.md`). Any month: headline, stat cards, categories, trend, week, changes, merchants, recent. The current month is compared with the same days of the one before. One query, arithmetic in pure functions; a test runs the bot's own `/spend` SQL to keep the totals equal. Other currencies get their own panel and are never converted |
 | 31 | Settings | 27 | Tokens, aliases, categories (retires `db/data/categories.sql`), Telegram linking (`telegram_link_codes`, bot `/start <code>`) |
 
 ## 7. Evals and measurement

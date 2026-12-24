@@ -2,6 +2,8 @@ package bot
 
 import (
 	"errors"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"slices"
 	"strings"
 	"testing"
@@ -135,7 +137,8 @@ func TestKeyboards(t *testing.T) {
 	}
 
 	t.Run("card", func(t *testing.T) {
-		m, err := cardKeyboard(testTxnID)
+		row := db.GetTransactionForReviewRow{ID: testTxnID, Category: pgtype.Text{String: "Food", Valid: true}}
+		m, err := cardKeyboard(row)
 		if err != nil {
 			t.Fatalf("cardKeyboard: %v", err)
 		}
@@ -150,6 +153,20 @@ func TestKeyboards(t *testing.T) {
 			if got := parse(t, b); got != want[i] {
 				t.Errorf("button %d = %+v, want %+v", i, got, want[i])
 			}
+		}
+	})
+
+	t.Run("card without a category has nothing to approve", func(t *testing.T) {
+		m, err := cardKeyboard(db.GetTransactionForReviewRow{ID: testTxnID})
+		if err != nil {
+			t.Fatalf("cardKeyboard: %v", err)
+		}
+		if len(m.InlineKeyboard) != 1 || len(m.InlineKeyboard[0]) != 1 {
+			t.Fatalf("layout = %v, want one button", m.InlineKeyboard)
+		}
+		b := m.InlineKeyboard[0][0]
+		if want := (callback{Action: actPick, TxnID: testTxnID}); parse(t, b) != want || b.Text != "✏️ Pick a category" {
+			t.Errorf("button = %+v, want Pick a category", b)
 		}
 	})
 

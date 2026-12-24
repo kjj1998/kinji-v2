@@ -186,7 +186,7 @@ func (s *fakeStore) ApproveTransaction(ctx context.Context, arg db.ApproveTransa
 	}
 
 	txn, ok := s.owned(arg.ID, arg.UserID)
-	if !ok || txn.row.Status != "needs_review" {
+	if !ok || txn.row.Status != "needs_review" || !txn.row.Category.Valid {
 		return 0, nil
 	}
 
@@ -336,6 +336,21 @@ func TestApprove(t *testing.T) {
 		}
 		if s.row(t, id).ReviewedAt != nil {
 			t.Error("ReviewedAt set on a row that wasn't approved")
+		}
+	})
+
+	t.Run("without a category it stays in review", func(t *testing.T) {
+		svc, s := newService()
+		id := s.addTxn(testUserID, "needs_review", nil)
+		txn := s.txns[id]
+		txn.row.Category = pgtype.Text{}
+		s.txns[id] = txn
+
+		if err := svc.Approve(t.Context(), testUserID, id); !errors.Is(err, ErrNoCategory) {
+			t.Errorf("Approve = %v, want ErrNoCategory", err)
+		}
+		if row := s.row(t, id); row.Status != "needs_review" || row.ReviewedAt != nil {
+			t.Errorf("Status %q, ReviewedAt %v; want needs_review, nil", row.Status, row.ReviewedAt)
 		}
 	})
 

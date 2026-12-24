@@ -89,7 +89,7 @@ func (h *Handler) cmdReview(ctx context.Context, userID uuid.UUID, chatID int64)
 
 	for _, item := range page.Items {
 		txnPendingReview := pendingRow(item)
-		buttons, err := cardKeyboard(txnPendingReview.ID)
+		buttons, err := cardKeyboard(txnPendingReview)
 		if err != nil {
 			return err
 		}
