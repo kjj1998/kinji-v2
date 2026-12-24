@@ -29,3 +29,9 @@ export function formatAmount(cents: number, currency: string): string {
 	);
 	return sign + (currency === "SGD" ? "$" : `${currency} `) + dollars;
 }
+
+// 127240 -> "$1,272", for headlines and chart labels. SGD only.
+export function formatWholeDollars(cents: number): string {
+	const dollars = Math.round(Math.abs(cents) / 100) * 100;
+	return formatAmount(cents < 0 ? 0 - dollars : dollars, "SGD").slice(0, -3);
+}

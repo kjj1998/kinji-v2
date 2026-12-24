@@ -3,6 +3,7 @@
 // the browser or server is in.
 
 const SGT_OFFSET_MS = 8 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = [
 	"January",
@@ -49,6 +50,44 @@ export function monthRange(month: Month): { start: Date; end: Date } {
 	};
 }
 
+export function addMonths(month: Month, n: number): Month {
+	const { year, index } = splitMonth(month);
+	return new Date(Date.UTC(year, index + n)).toISOString().slice(0, 7);
+}
+
+// The SGT date, "2026-12-20".
+export function sgtDay(at: Date): string {
+	return sgtClock(at).toISOString().slice(0, 10);
+}
+
+// What a month is compared with: all of the month before, or for the current month the same days of
+// it, so a part month is never held against a whole one. throughDay is the last of those days, null
+// when they are the whole month (on 31 March, all of February).
+export function comparisonRange(
+	month: Month,
+	now: Date,
+): { start: Date; end: Date; throughDay: number | null } {
+	const { start, end } = monthRange(addMonths(month, -1));
+	if (month !== currentMonth(now)) return { start, end, throughDay: null };
+	const day = sgtClock(now).getUTCDate();
+	const sameDays = new Date(start.getTime() + day * DAY_MS);
+	return sameDays < end
+		? { start, end: sameDays, throughDay: day }
+		: { start, end, throughDay: null };
+}
+
+// "December".
+export function monthName(month: Month): string {
+	return MONTHS[splitMonth(month).index] ?? "";
+}
+
+// "20 Dec" from "2026-12-20", with "Sun " in front when asked.
+export function dayLabel(day: string, withWeekday = false): string {
+	const at = new Date(`${day}T00:00:00Z`);
+	const text = `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]?.slice(0, 3)}`;
+	return withWeekday ? `${DAYS[at.getUTCDay()]} ${text}` : text;
+}
+
 export function monthLabel(month: Month): string {
 	const { year, index } = splitMonth(month);
 	return `${MONTHS[index]} ${year}`;
@@ -71,8 +110,11 @@ export function fromSgtInput(input: string): string | null {
 
 // "Tue 22 Dec, 10:42", as on the bot's cards.
 export function formatSgt(iso: string): string {
-	const at = sgtClock(new Date(iso));
-	const month = MONTHS[at.getUTCMonth()]?.slice(0, 3);
-	const time = at.toISOString().slice(11, 16);
-	return `${DAYS[at.getUTCDay()]} ${at.getUTCDate()} ${month}, ${time}`;
+	const day = sgtDay(new Date(iso));
+	return `${dayLabel(day, true)}, ${sgtTime(new Date(iso))}`;
+}
+
+// "10:42".
+export function sgtTime(at: Date): string {
+	return sgtClock(at).toISOString().slice(11, 16);
 }

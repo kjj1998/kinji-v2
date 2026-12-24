@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { formatAmount, formatDollars, parseDollars } from "./money";
+import {
+	formatAmount,
+	formatDollars,
+	formatWholeDollars,
+	parseDollars,
+} from "./money";
 
 test.each([
 	["12.30", 1230],
@@ -48,3 +53,12 @@ test.each([
 	[-1230, "SGD", "-$12.30"],
 ])("formatAmount(%d, %s) = %j", (cents, currency, want) =>
 	expect(formatAmount(cents, currency)).toBe(want));
+
+test.each([
+	[127240, "$1,272"],
+	[127250, "$1,273"],
+	[49, "$0"],
+	[-49, "$0"],
+	[-2050, "-$21"],
+])("formatWholeDollars(%i) = %s", (cents, want) =>
+	expect(formatWholeDollars(cents)).toBe(want));

@@ -1,11 +1,14 @@
 import { expect, test } from "vitest";
 import {
+	addMonths,
+	comparisonRange,
 	currentMonth,
 	formatSgt,
 	fromSgtInput,
 	monthLabel,
 	monthRange,
 	parseMonth,
+	sgtDay,
 	toSgtInput,
 } from "./sgt";
 
@@ -67,3 +70,45 @@ test("formatSgt matches the bot's cards", () => {
 	expect(formatSgt("2026-11-20T04:00:00Z")).toBe("Fri 20 Nov, 12:00");
 	expect(formatSgt("2026-12-31T16:05:00Z")).toBe("Fri 1 Jan, 00:05");
 });
+
+test.each([
+	["2026-01", -1, "2025-12"],
+	["2026-12", 1, "2027-01"],
+	["2026-12", -5, "2026-07"],
+])("addMonths(%s, %i) = %s", (month, n, want) =>
+	expect(addMonths(month, n)).toBe(want));
+
+test("sgtDay is the date in Singapore", () => {
+	expect(sgtDay(new Date("2026-12-19T15:59:59Z"))).toBe("2026-12-19");
+	expect(sgtDay(new Date("2026-12-19T16:00:00Z"))).toBe("2026-12-20");
+});
+
+test.each([
+	[
+		"2026-12",
+		"2026-12-20T04:00Z",
+		"2026-10-31T16:00Z",
+		"2026-11-20T16:00Z",
+		20,
+	],
+	[
+		"2026-03",
+		"2026-03-31T04:00Z",
+		"2026-01-31T16:00Z",
+		"2026-02-28T16:00Z",
+		null,
+	],
+	["2026-12", "2026-11-30T16:30Z", "2026-10-31T16:00Z", "2026-11-01T16:00Z", 1],
+	[
+		"2026-10",
+		"2026-12-20T04:00Z",
+		"2026-08-31T16:00Z",
+		"2026-09-30T16:00Z",
+		null,
+	],
+])("comparisonRange(%s) at %s", (month, at, start, end, throughDay) =>
+	expect(comparisonRange(month, new Date(at))).toEqual({
+		start: new Date(start),
+		end: new Date(end),
+		throughDay,
+	}));
