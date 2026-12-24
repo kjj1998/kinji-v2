@@ -20,6 +20,7 @@ import { removeAlias, saveAlias } from "../../server/settings";
 import { tokens as colors } from "../../theme";
 import { Confirm } from "../Confirm";
 import { Notice } from "./Notice";
+import { useFocusBack } from "./useFocusBack";
 
 export function MerchantsTab({
 	aliases,
@@ -40,6 +41,7 @@ export function MerchantsTab({
 	const [asking, setAsking] = useState(false);
 	const [pending, setPending] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const focus = useFocusBack();
 	const shown = aliases.filter((row) => matchesFilter(row, filter));
 
 	async function confirmDelete(row: AliasRow) {
@@ -61,10 +63,11 @@ export function MerchantsTab({
 		}
 		await router.invalidate({ sync: true });
 		setPending(null);
+		focus.back();
 	}
 
 	return (
-		<Stack gap="md">
+		<Stack gap="md" {...focus.root}>
 			<Text c={colors.ink2} maw="60ch">
 				How new payments are named and categorized. Changes here don't touch
 				past payments.
@@ -112,6 +115,7 @@ export function MerchantsTab({
 											aria-label={`Edit ${row.rawName}`}
 											onClick={() => {
 												setEditing(row);
+												setError(null);
 												setCount(count + 1);
 												setEditorOpen(true);
 											}}
@@ -145,6 +149,7 @@ export function MerchantsTab({
 					categories={categories}
 					opened={editorOpen}
 					onClose={() => setEditorOpen(false)}
+					onClosed={focus.back}
 				/>
 			)}
 			<Confirm
@@ -153,6 +158,7 @@ export function MerchantsTab({
 				action="Delete"
 				cancel="Keep it"
 				onCancel={() => setAsking(false)}
+				onClosed={focus.back}
 				onConfirm={() => deleting && confirmDelete(deleting)}
 			>
 				Kinji will work out the name and category again for the next payment.
@@ -173,11 +179,13 @@ function EditMerchant({
 	categories,
 	opened,
 	onClose,
+	onClosed,
 }: {
 	row: AliasRow;
 	categories: CategoryRow[];
 	opened: boolean;
 	onClose: () => void;
+	onClosed: () => void;
 }) {
 	const router = useRouter();
 	const save = useServerFn(saveAlias);
@@ -203,7 +211,7 @@ function EditMerchant({
 			if (done?.result === "saved") onClose();
 			else if (done) setError(PROBLEMS[done.result]);
 		} catch {
-			setError("Something went wrong. Try again.");
+			setError("This may not have saved. Close it and check the list.");
 		}
 		await router.invalidate({ sync: true });
 		sending.current = false;
@@ -214,6 +222,7 @@ function EditMerchant({
 		<Modal
 			opened={opened}
 			onClose={onClose}
+			onExitTransitionEnd={onClosed}
 			title="Edit merchant"
 			centered
 			withCloseButton={!pending}

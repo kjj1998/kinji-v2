@@ -35,7 +35,7 @@ why, what was rejected, and what is still open. Update it when a decision change
   cmd/enrich    SQS consumer
   cmd/sweeper   re-queues stuck events
   cmd/bot       Telegram review bot webhook
-  cmd/mint-token  CLI that creates a user and prints an ingest token (bootstrap, until the web app exists)
+  cmd/mint-token  CLI that creates a user and prints an ingest token (first user and fallback; Settings does it otherwise)
   internal/     sqlc-generated DB code, event types, LLM client, shared logic
 /db/migrations  SQL migrations: the single source of truth for the schema
 /infra          Terraform
@@ -147,7 +147,7 @@ npm --prefix web run dev         # http://localhost:3000, reads web/.env
 ```
 
 `web/.env` (gitignored) holds `DATABASE_URL`, `BETTER_AUTH_SECRET` (`openssl rand -base64 32`) and
-`BETTER_AUTH_URL`. Point it at a **Neon branch**, never the main branch. The web app adds no
+`BETTER_AUTH_URL`, and optionally `TELEGRAM_BOT_USERNAME`. Point it at a **Neon branch**, never the main branch. The web app adds no
 migrations of its own; schema changes still go through `/db/migrations`.
 
 Deploy: push to `main` touching `web/**` or `deploy/**` runs `web.yml` (test, image to

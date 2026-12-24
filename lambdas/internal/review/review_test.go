@@ -535,14 +535,13 @@ func TestChangeCategory(t *testing.T) {
 		}
 	})
 
-	t.Run("unknown category is a foreign key error", func(t *testing.T) {
+	t.Run("a category that no longer exists is ErrUnknownCategory", func(t *testing.T) {
 		svc, s := newService()
 		id := s.addTxn(testUserID, "needs_review", nil)
 
 		err := svc.ChangeCategory(t.Context(), testUserID, id, "Gambling", false)
-		var pgErr *pgconn.PgError
-		if !errors.As(err, &pgErr) || pgErr.Code != "23503" {
-			t.Errorf("ChangeCategory = %v, want a wrapped 23503", err)
+		if !errors.Is(err, ErrUnknownCategory) {
+			t.Errorf("ChangeCategory = %v, want ErrUnknownCategory", err)
 		}
 		if row := s.row(t, id); row.Category.String != "Health" {
 			t.Errorf("Category = %q, want it unchanged", row.Category.String)

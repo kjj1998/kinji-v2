@@ -228,7 +228,7 @@ test("category add: once, whatever the capitals", async () => {
 	});
 });
 
-test("category counts: a guess counts only where it was corrected", async () => {
+test("category counts: the AI's first picks count wherever the payment is now", async () => {
 	await addCategory(app, pets);
 	await seedPayment("Pets", "Pets");
 	await seedPayment("Pets", "Food");
@@ -238,7 +238,7 @@ test("category counts: a guess counts only where it was corrected", async () => 
 	expect(await category("Pets")).toMatchObject({
 		payments: 2,
 		merchants: 1,
-		guesses: 1,
+		guesses: 2,
 	});
 });
 
@@ -269,11 +269,26 @@ test("category update: refused when taken, or changed since it was loaded", asyn
 	expect(await updateCategory(app, pets, { ...pets, name: "food" })).toBe(
 		"taken",
 	);
-	const stale = { ...pets, type: "income" } as const;
-	expect(await updateCategory(app, stale, { ...pets, name: "Animals" })).toBe(
-		"changed",
-	);
+	for (const old of [
+		{ ...pets, type: "income" },
+		{ ...pets, description: "older" },
+		{ ...pets, name: "Deleted" },
+	] as const)
+		expect(await updateCategory(app, old, { ...pets, name: "Animals" })).toBe(
+			"changed",
+		);
 	expect(await category("Pets")).toMatchObject(pets);
+});
+
+test("category update: saves the type and description", async () => {
+	await addCategory(app, pets);
+	const value = { ...pets, type: "transfer" } as const;
+	expect(await updateCategory(app, pets, value)).toBe("saved");
+	expect(await category("Pets")).toMatchObject(value);
+	const described = { ...value, description: "test " };
+	expect(await updateCategory(app, value, described)).toBe("saved");
+	expect(await category("Pets")).toMatchObject(described);
+	await admin`DELETE FROM categories WHERE name = 'Pets'`;
 });
 
 test("fixed categories: only the description changes", async () => {

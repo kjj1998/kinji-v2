@@ -41,9 +41,13 @@ export async function createLinkCode(
 	return { code, expiresAt: expiresAt.toISOString() };
 }
 
+// Also cancels an open code, which could otherwise link someone again for up to 10 minutes.
 export async function unlinkTelegram(
 	sql: postgres.Sql,
 	userId: string,
 ): Promise<void> {
-	await sql`DELETE FROM telegram_links WHERE user_id = ${userId}`;
+	await sql.begin(async (tx) => {
+		await tx`DELETE FROM telegram_link_codes WHERE user_id = ${userId}`;
+		await tx`DELETE FROM telegram_links WHERE user_id = ${userId}`;
+	});
 }

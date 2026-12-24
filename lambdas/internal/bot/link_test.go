@@ -44,8 +44,8 @@ func TestLinkCode(t *testing.T) {
 		want string
 	}{
 		{"linked", nil, "Linked. Send /review to see what needs a category."},
-		{"unknown, used or expired", ErrBadCode, "This link doesn't work any more. Create a new one in Settings."},
-		{"someone is linked already", ErrAlreadyLinked, "Already linked. To change it, unlink in Settings first."},
+		{"unknown, used or expired", ErrBadCode, "This link doesn't work any more. Create a new one in Kinji's settings."},
+		{"someone is linked already", ErrAlreadyLinked, "Already linked. To change it, unlink in Kinji's settings first."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, linker := linkEnv(t)
@@ -111,7 +111,7 @@ func TestLinkCodeIgnored(t *testing.T) {
 func TestStartWhenLinked(t *testing.T) {
 	for text, want := range map[string]string{
 		"/start":             helpText,
-		"/start " + testCode: "Already linked. To change it, unlink in Settings first.",
+		"/start " + testCode: "Already linked. To change it, unlink in Kinji's settings first.",
 	} {
 		e := newTestEnv(t)
 		linker := &fakeLinker{}

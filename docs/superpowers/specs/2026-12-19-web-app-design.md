@@ -222,14 +222,16 @@ the page and filters you were on.
   A test pins the TS hash to the value `mint-token` produces for the same input.
 - **Telegram:** shows whether this user is linked. [Link Telegram] creates a single-use code
   valid for 10 minutes and shows `t.me/<bot>?start=<code>`. [Unlink] deletes the
-  `telegram_links` row. Needs a new table and a bot change (below).
+  `telegram_links` row and any open code. Needs a new table and a bot change (below).
 - **Merchant aliases:** list, filter, edit merchant and category (sets `origin = 'user'`),
-  delete.
+  delete. Changes affect new payments only.
 - **Categories:** list with name, type, description; add; edit description and type; rename
   (follows through by `ON UPDATE CASCADE`); delete (refused by the FK while in use, shown as a
   message). Names are capped at 23 bytes, the bot's `callback_data` limit. A note on the page
   says descriptions are what the enrich LLM reads, and type changes recount history. Once this
-  ships, `db/data/categories.sql` retires (design.md section 4).
+  ships, `db/data/categories.sql` retires (design.md section 4). Food, Credit and Transfer keep
+  their name and type, because enrich's prompt names them. A category the LLM ever picked first
+  can't be deleted, only renamed (`transactions.llm_category` keeps that record).
 
 ## Look and feel (Decided 2026-12-20)
 

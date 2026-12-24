@@ -31,11 +31,12 @@ export function validateCategory(
 ): CategoryResult {
 	const fields: Partial<Record<string, unknown>> =
 		typeof raw === "object" && raw !== null ? { ...raw } : {};
-	// One line: each category is one line of the AI's instructions.
+	// One line, because each category is one line of the AI's instructions, and nothing invisible.
 	const text = (value: unknown) =>
 		typeof value === "string"
 			? value
 					.replace(/[\s\p{Cc}]+/gu, " ")
+					.replace(/\p{Cf}/gu, "")
 					.trim()
 					.normalize("NFC")
 			: "";
@@ -45,10 +46,11 @@ export function validateCategory(
 	const taken = others.find(
 		(other) => other.toLowerCase() === name.toLowerCase(),
 	);
-	if (!name) errors.name = "Enter a name";
+	if (!/[\p{L}\p{N}]/u.test(name)) errors.name = "Enter a name";
 	else if (name.includes(":")) errors.name = "Leave out the colon";
 	else if (new TextEncoder().encode(name).length > MAX_NAME_BYTES)
-		errors.name = "Use a shorter name, up to 23 letters";
+		errors.name =
+			"Use a shorter name: up to 23 letters, fewer with accents or other scripts";
 	else if (taken) errors.name = `You already have ${taken}`;
 
 	const type = CATEGORY_TYPES.find((known) => known === fields.type);
@@ -67,7 +69,7 @@ export interface CategoryUse {
 	name: string;
 	payments: number;
 	merchants: number;
-	// Payments the AI first put here and that are now elsewhere.
+	// Payments the AI first put here, wherever they are now.
 	guesses: number;
 }
 
@@ -90,7 +92,7 @@ export function cannotDelete(use: CategoryUse): string | null {
 		merchants > 0 && count(merchants, "remembered merchant"),
 	].filter((part) => part !== false);
 	const start = `${name} can't be deleted: `;
-	// Moving payments away doesn't help here: the first pick is never changed.
+	// Checked first: moving payments away doesn't help, because the first pick is never changed.
 	if (guesses > 0)
 		return `${start}it was the AI's first pick for ${count(guesses, "payment")}, and Kinji keeps that record. You can rename it instead.`;
 	if (users.length > 0)
@@ -100,7 +102,7 @@ export function cannotDelete(use: CategoryUse): string | null {
 
 const COUNTS: Record<CategoryType, string> = {
 	expense: "count as spending",
-	income: "count as income",
+	income: "count toward income",
 	credit: "count toward net savings only",
 	transfer: "no longer count in any total",
 };
@@ -108,4 +110,26 @@ const COUNTS: Record<CategoryType, string> = {
 // Asked before a type change: totals are worked out from the category's type each time.
 export function recountText(type: CategoryType, payments: number): string {
 	return `${count(payments, "payment")}, past months included, will ${COUNTS[type]}.`;
+}
+
+// After a rename: other descriptions that still use the old name, which the AI would read as a
+// category that doesn't exist. null when there are none.
+export function mentioning(
+	rows: { name: string; description: string }[],
+	oldName: string,
+	newName: string,
+): string | null {
+	const word = new RegExp(
+		`(?<![\\p{L}\\p{N}])${oldName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`,
+		"u",
+	);
+	const names = rows
+		.filter(
+			({ name, description }) => name !== newName && word.test(description),
+		)
+		.map(({ name }) => name);
+	if (names.length === 0) return null;
+	return names.length === 1
+		? `${names[0]}'s description still mentions ${oldName}. Edit it so the AI isn't confused.`
+		: `The descriptions of ${names.slice(0, -1).join(", ")} and ${names.at(-1)} still mention ${oldName}. Edit them so the AI isn't confused.`;
 }

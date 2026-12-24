@@ -16,6 +16,7 @@ import (
 const (
 	toastAlreadyReviewed = "Already reviewed"
 	toastNoCategory      = "Pick a category first"
+	toastCategoryGone    = "That category changed. Pick again."
 	toastNotFound        = "Transaction not found"
 	toastBadButton       = "This button no longer works"
 	toastFailed          = "Something went wrong"
@@ -183,6 +184,12 @@ func (h *Handler) tapRemember(ctx context.Context, userID uuid.UUID, msg *telegr
 // " (remembered)" when remember is true.
 func (h *Handler) applyCategory(ctx context.Context, userID uuid.UUID, msg *telegram.Message, txnID uuid.UUID, category string, remember bool) (string, error) {
 	changeErr := h.Service.ChangeCategory(ctx, userID, txnID, category, remember)
+	if errors.Is(changeErr, review.ErrUnknownCategory) {
+		if _, err := h.tapPick(ctx, userID, msg, callback{TxnID: txnID}); err != nil {
+			return "", err
+		}
+		return toastCategoryGone, nil
+	}
 	if changeErr != nil && !errors.Is(changeErr, review.ErrAlreadyReviewed) {
 		return "", changeErr
 	}

@@ -136,3 +136,8 @@
 .kinji-list button {
 	flex: none;
 }
+
+/* Room to scroll the last rows clear of the notice. */
+.mantine-AppShell-main:has(.kinji-notice[data-shown]) {
+	padding-bottom: 160px;
+}

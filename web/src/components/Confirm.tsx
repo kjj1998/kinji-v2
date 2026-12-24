@@ -8,6 +8,8 @@ interface ConfirmProps {
 	cancel: string;
 	onCancel: () => void;
 	onConfirm: () => void;
+	// Once it has faded out.
+	onClosed?: () => void;
 	children?: ReactNode;
 }
 
@@ -19,18 +21,20 @@ export function Confirm({
 	cancel,
 	onCancel,
 	onConfirm,
+	onClosed,
 	children,
 }: ConfirmProps) {
 	return (
 		<Modal
 			opened={opened}
 			onClose={onCancel}
+			onExitTransitionEnd={onClosed}
 			title={title}
 			centered
 			size="sm"
 			zIndex={300}
 			withCloseButton={false}
-			styles={{ title: { fontWeight: 700 } }}
+			styles={{ title: { fontWeight: 700, overflowWrap: "anywhere" } }}
 		>
 			{children && <Text mb="lg">{children}</Text>}
 			<Group justify="flex-end">

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
 	cannotDelete,
+	mentioning,
 	recountText,
 	usage,
 	validateCategory,
@@ -20,6 +21,16 @@ test("spaces and line breaks are tidied", () =>
 		value: { name: "Pet care", type: "expense", description: "a b" },
 	}));
 
+test("invisible characters go, and accents have one spelling", () => {
+	expect(check({ name: "Fo\u200bod\0s" })).toMatchObject({
+		value: { name: "Food s" },
+	});
+	expect(errorsOf({ name: "Fo\u200bod" }, ["Food"])).toHaveProperty("name");
+	expect(check({ name: "Cafe\u0301" })).toMatchObject({
+		value: { name: "Caf\u00e9" },
+	});
+});
+
 test("a name is up to 23 bytes, not characters", () => {
 	expect(errorsOf({ name: "a".repeat(23) })).toEqual({});
 	expect(errorsOf({ name: "a".repeat(24) })).toHaveProperty("name");
@@ -27,7 +38,16 @@ test("a name is up to 23 bytes, not characters", () => {
 	expect(errorsOf({ name: `${"a".repeat(22)}é` })).toHaveProperty("name");
 });
 
-test.each(["", "  ", "a:b", 5, undefined])("name %j is refused", (name) =>
+test.each([
+	"",
+	"  ",
+	"a:b",
+	"\u200b",
+	"\u2060\0",
+	"🐶",
+	5,
+	undefined,
+])("name %j is refused", (name) =>
 	expect(errorsOf({ name })).toHaveProperty("name"));
 
 test("names that differ in capitals or spaces are the same", () => {
@@ -74,7 +94,7 @@ test("why a category can't be deleted", () => {
 
 test.each([
 	["expense", 2, "2 payments, past months included, will count as spending."],
-	["income", 1, "1 payment, past months included, will count as income."],
+	["income", 1, "1 payment, past months included, will count toward income."],
 	[
 		"credit",
 		2,
@@ -87,3 +107,27 @@ test.each([
 	],
 ] as const)("changing the type to %s", (type, payments, text) =>
 	expect(recountText(type, payments)).toBe(text));
+
+test("descriptions that still name a renamed category", () => {
+	const rows = [
+		{ name: "Food", description: "Cafes. Not supermarkets (Groceries)." },
+		{ name: "Markets", description: "Groceries from anywhere." },
+		{ name: "Pets", description: "Pet Groceriesish things." },
+	];
+	expect(mentioning(rows, "Groceries", "Markets")).toBe(
+		"Food's description still mentions Groceries. Edit it so the AI isn't confused.",
+	);
+	expect(mentioning(rows, "Cafes", "Bars")).toContain("Food's");
+	expect(mentioning(rows, "Taxi (cab", "Bars")).toBeNull();
+	// An ordinary word, not the category.
+	expect(mentioning(rows, "Supermarkets", "Shops")).toBeNull();
+	expect(
+		mentioning(
+			[...rows, { name: "Home", description: "Not Groceries" }],
+			"Groceries",
+			"Markets",
+		),
+	).toBe(
+		"The descriptions of Food and Home still mention Groceries. Edit them so the AI isn't confused.",
+	);
+});

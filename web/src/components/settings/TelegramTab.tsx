@@ -9,6 +9,7 @@ import type { TelegramStatus } from "../../server/settings-logic";
 import { tokens as colors } from "../../theme";
 import { Confirm } from "../Confirm";
 import { Notice } from "./Notice";
+import { useFocusBack } from "./useFocusBack";
 
 // The bot can take a few seconds to start, so coming back quickly can be too soon.
 const RECHECK_MS = 4000;
@@ -22,9 +23,11 @@ export function TelegramTab({ telegram }: { telegram: TelegramStatus }) {
 	const [asking, setAsking] = useState(false);
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const focus = useFocusBack();
 	const busy = useRef(false);
 
 	useRecheckOnReturn(code !== null && !linkedSince);
+	const expired = useExpired(code?.expiresAt);
 
 	async function run(work: () => Promise<void>, failed: string) {
 		if (busy.current) return;
@@ -39,6 +42,7 @@ export function TelegramTab({ telegram }: { telegram: TelegramStatus }) {
 		await router.invalidate({ sync: true });
 		busy.current = false;
 		setPending(false);
+		focus.back();
 	}
 
 	const link = () =>
@@ -57,7 +61,7 @@ export function TelegramTab({ telegram }: { telegram: TelegramStatus }) {
 	};
 
 	return (
-		<Stack gap="md">
+		<Stack gap="md" {...focus.root}>
 			<Text c={colors.ink2} maw="60ch">
 				The bot messages you when a payment needs a look, and answers questions
 				about your spending.
@@ -80,7 +84,7 @@ export function TelegramTab({ telegram }: { telegram: TelegramStatus }) {
 						Linking isn't set up on this server: TELEGRAM_BOT_USERNAME is
 						missing or not a bot's username.
 					</Text>
-				) : code ? (
+				) : code && !expired ? (
 					<Stack>
 						<Text role="status">
 							Open Telegram and tap Start. The link works once, until{" "}
@@ -102,9 +106,11 @@ export function TelegramTab({ telegram }: { telegram: TelegramStatus }) {
 					</Stack>
 				) : (
 					<Group justify="space-between">
-						<Text>Not linked</Text>
+						<Text role="status">
+							{code ? "That link expired" : "Not linked"}
+						</Text>
 						<Button loading={pending} onClick={link}>
-							Link Telegram
+							{code ? "Create a new link" : "Link Telegram"}
 						</Button>
 					</Group>
 				)}
@@ -117,6 +123,7 @@ export function TelegramTab({ telegram }: { telegram: TelegramStatus }) {
 				action="Unlink"
 				cancel="Keep it"
 				onCancel={() => setAsking(false)}
+				onClosed={focus.back}
 				onConfirm={confirmUnlink}
 			>
 				The bot will stop answering you and sending review alerts. Payments are
@@ -146,4 +153,19 @@ function useRecheckOnReturn(waiting: boolean) {
 			window.removeEventListener("focus", check);
 		};
 	}, [waiting, router]);
+}
+
+// Turns true when the time passes. A phone that was asleep catches up when it wakes.
+function useExpired(at: string | undefined): boolean {
+	const [expired, setExpired] = useState(false);
+	useEffect(() => {
+		setExpired(false);
+		if (!at) return;
+		const timer = window.setTimeout(
+			() => setExpired(true),
+			Date.parse(at) - Date.now(),
+		);
+		return () => window.clearTimeout(timer);
+	}, [at]);
+	return expired;
 }

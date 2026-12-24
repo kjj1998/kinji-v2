@@ -26,8 +26,8 @@ var (
 
 const (
 	linkedText        = "Linked. Send /review to see what needs a category."
-	badCodeText       = "This link doesn't work any more. Create a new one in Settings."
-	alreadyLinkedText = "Already linked. To change it, unlink in Settings first."
+	badCodeText       = "This link doesn't work any more. Create a new one in Kinji's settings."
+	alreadyLinkedText = "Already linked. To change it, unlink in Kinji's settings first."
 )
 
 // codePattern is what the web app makes: 32 random bytes as base64url without padding.

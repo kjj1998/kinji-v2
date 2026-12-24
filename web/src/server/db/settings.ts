@@ -157,8 +157,7 @@ export async function listCategorySettings(
 		SELECT name, type, description,
 			(SELECT count(*)::int FROM transactions WHERE category = c.name) AS payments,
 			(SELECT count(*)::int FROM merchant_aliases WHERE category = c.name) AS merchants,
-			(SELECT count(*)::int FROM transactions
-			 WHERE llm_category = c.name AND category IS DISTINCT FROM c.name) AS guesses
+			(SELECT count(*)::int FROM transactions WHERE llm_category = c.name) AS guesses
 		FROM categories c
 		ORDER BY name`;
 	return [...rows];

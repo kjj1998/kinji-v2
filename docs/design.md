@@ -366,14 +366,15 @@ Design rules:
   compute. It checks Telegram's `X-Telegram-Bot-Api-Secret-Token` header, then looks the sender's
   Telegram user ID up in `telegram_links` (Decided 2026-12-06) to get their `users.id`; unlinked
   senders get no reply and a 200. Replies go to the update's `chat.id`; the stored ID is for
-  messages the bot starts (review alerts). Links are created by `mint-token link-telegram` until
-  the web app's `/start <code>` flow exists (section 8). SSM SecureStrings for the bot token, the webhook secret, its own
+  messages the bot starts (review alerts). Links are created from the web
+  app's settings page with `/start <code>` (section 8), or by `mint-token link-telegram`. SSM SecureStrings for the bot token, the webhook secret, its own
   LLM API key and its database URL. Timeout around 30 s (a question is 2-3 LLM calls). Private
   chats only.
 - **Its own Postgres role**, `review_bot`: SELECT on transactions, categories and
   merchant_aliases; UPDATE only `status`, `merchant`, `category`, `notes`, `reviewed_at`,
-  `updated_at` on transactions; INSERT and UPDATE on merchant_aliases; SELECT on
-  `telegram_links`. Scoped to the linked user in every query.
+  `updated_at` on transactions; INSERT and UPDATE on merchant_aliases; SELECT and
+  INSERT on `telegram_links`; SELECT and DELETE on `telegram_link_codes`. Scoped to the linked user
+  in every query.
 - **Review alerts from enrich** (Decided 2026-12-15): a card in Telegram as soon as enrich writes a
   `needs_review` transaction, so captures get categorized on the spot instead of waiting for
   `/review`. Through a queue, not a direct call: enrich gets no bot token and no Telegram link
@@ -713,12 +714,11 @@ transactions become `flagged`.
 Singapore banks must send outgoing-payment alerts above a user-set threshold (MAS E-Payments
 User Protection Guidelines); setting the threshold to the minimum makes alerts a reliable channel.
 
-### Telegram bot: linking through the web app (later)
+### Telegram bot: linking through the web app (built 2026-12-24)
 
 The bot itself moved to milestone 3 (section 3, Review bot). It is multi-user from the start:
-links live in `telegram_links` (row 21), created by `mint-token link-telegram` until the web
-app exists. What follows is the self-service linking planned for when it does. No password
-login:
+links live in `telegram_links` (row 21), created from the settings page or by
+`mint-token link-telegram`. No password login:
 Telegram identifies the sender of every update (numeric user id), and the webhook's secret
 token proves the update came from Telegram. Auth is a one-time link from a logged-in web
 session: settings page issues a short-lived, single-use code as `t.me/<bot>?start=<code>`; the
@@ -727,8 +727,8 @@ unless they send a code-shaped `/start`: then the bot says whether it worked, ne
 
 - Link storage: the `telegram_links` table (Decided 2026-12-06, row 21); `users` does not change.
   A Better Auth `account` row (`provider_id = 'telegram'`) was the alternative; revisit only if
-  Better Auth needs to see the link. The `/start <code>` flow needs a codes table and INSERT on
-  `telegram_links` for `review_bot`, both added with the web app.
+  Better Auth needs to see the link. Codes are in `telegram_link_codes` (`00012`), as
+  hashes, one per user, valid once for 10 minutes. Unlinking also cancels an open code.
 - `users.email` is NOT NULL, so Telegram-only sign-up without an email is not supported. Linking
   an existing account is the intended flow.
 - Questions were first planned (2026-11-14) as LLM tool use over fixed sqlc queries with a

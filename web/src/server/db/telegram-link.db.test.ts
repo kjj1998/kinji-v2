@@ -103,3 +103,27 @@ test("unlink: only this user's, and twice is fine", async () => {
 	expect(await telegramLinkedSince(app, other)).not.toBeNull();
 	expect(await newCode(me)).toHaveProperty("code");
 });
+
+test("unlink also cancels an open code", async () => {
+	const { code } = await newCode(me);
+	const theirs = await newCode(other);
+	// Linked by mint-token while the code was open.
+	await link(me, 1);
+	await unlinkTelegram(app, me);
+	expect(await useCode(code)).toHaveLength(0);
+	expect(await useCode(theirs.code)).toHaveLength(1);
+});
+
+test("an expired code links nobody", async () => {
+	const { code } = await newCode(me);
+	await admin`UPDATE telegram_link_codes SET expires_at = now()`;
+	expect(await useCode(code)).toHaveLength(0);
+});
+
+test("many people using one code at once: one gets it", async () => {
+	const { code } = await newCode(me);
+	const results = await Promise.all(
+		Array.from({ length: 10 }, () => useCode(code)),
+	);
+	expect(results.filter((rows) => rows.length > 0)).toHaveLength(1);
+});

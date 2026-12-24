@@ -987,3 +987,18 @@ func TestTaps(t *testing.T) {
 		})
 	}
 }
+
+// A category can be renamed or deleted in the web app while an old picker is in the chat.
+func TestTapCategoryGone(t *testing.T) {
+	picker, err := categoryKeyboard(testTxnID, []string{"Food", "Transport", "Health"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := tapEnv(t)
+	e.svc.errs["ChangeCategory"] = review.ErrUnknownCategory
+	e.handleOK(t, tapUpdate("r:"+testTxnID.String()+":Old name:n"))
+
+	checkEdits(t, e.sender.edits, edit(formatCard(e.svc.rows[testTxnID])+"\n\nPick a category:", picker))
+	checkAnswer(t, e.sender.answers, "That category changed. Pick again.")
+	e.noLogs(t)
+}

@@ -239,6 +239,15 @@ username: "@kinji_bot" -> "kinji_bot"; missing or odd -> null
 - [ ] **Step 3: Owner, on kinji.dev:** make a token, put it in the Shortcut and record a payment, then revoke the old one. Unlink Telegram and link it again. Rename a category and rename it back.
 - [ ] **Step 4:** Mark row 31 Done with the date. Commit.
 
+## Changed after the review
+
+- Unlinking also cancels an open link code.
+- A category the AI ever picked first can't be deleted, only renamed, and the page says so straight away.
+- After a rename, the page names other descriptions that still use the old name.
+- The bot redraws an old picker when its category was renamed or deleted.
+- A new token can't be lost to Back or a reload without a warning, and a failed copy says so.
+- Focus returns to the button pressed after a dialog closes. An expired Telegram link is taken away.
+
 ## Not in this slice
 
 - Changing the password or profile, exporting data, applying a merchant's new category to past payments, merging categories, more than one Telegram account.

@@ -1,7 +1,6 @@
 import {
 	Alert,
 	Button,
-	CopyButton,
 	Group,
 	Modal,
 	Paper,
@@ -9,9 +8,9 @@ import {
 	Text,
 	TextInput,
 } from "@mantine/core";
-import { useRouter } from "@tanstack/react-router";
+import { useBlocker, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { MAX_TOKEN_NAME } from "../../lib/settings";
 import { sgtDate } from "../../lib/sgt";
 import type { TokenRow } from "../../server/db/settings";
@@ -19,6 +18,7 @@ import { createIngestToken, revokeIngestToken } from "../../server/settings";
 import { tokens as colors } from "../../theme";
 import { Confirm } from "../Confirm";
 import { Notice } from "./Notice";
+import { useFocusBack } from "./useFocusBack";
 
 export function TokensTab({ tokens }: { tokens: TokenRow[] }) {
 	const router = useRouter();
@@ -34,6 +34,7 @@ export function TokensTab({ tokens }: { tokens: TokenRow[] }) {
 	}>();
 	const [pending, setPending] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const focus = useFocusBack();
 	const active = tokens.filter((token) => !token.revokedAt).length;
 
 	async function confirmRevoke(token: TokenRow) {
@@ -47,10 +48,11 @@ export function TokensTab({ tokens }: { tokens: TokenRow[] }) {
 		}
 		await router.invalidate({ sync: true });
 		setPending(null);
+		focus.back();
 	}
 
 	return (
-		<Stack gap="md">
+		<Stack gap="md" {...focus.root}>
 			<Group justify="space-between" align="flex-start">
 				<Text c={colors.ink2} maw="60ch" flex="1 1 260px">
 					Your iPhone sends a token with every payment, so Kinji knows it's
@@ -58,6 +60,7 @@ export function TokensTab({ tokens }: { tokens: TokenRow[] }) {
 				</Text>
 				<Button
 					onClick={() => {
+						setError(null);
 						setCount(count + 1);
 						setCreating(true);
 					}}
@@ -70,7 +73,9 @@ export function TokensTab({ tokens }: { tokens: TokenRow[] }) {
 
 			{tokens.length === 0 ? (
 				<Paper p="xl" bg={colors.panel}>
-					<Text>No tokens yet. Payments can't be recorded without one.</Text>
+					<Text>
+						No tokens yet. Your iPhone can't record payments without one.
+					</Text>
 				</Paper>
 			) : (
 				<Paper component="ul" className="kinji-list">
@@ -105,6 +110,7 @@ export function TokensTab({ tokens }: { tokens: TokenRow[] }) {
 				key={count}
 				opened={creating}
 				onClose={() => setCreating(false)}
+				onClosed={focus.back}
 			/>
 			<Confirm
 				opened={asking}
@@ -112,10 +118,11 @@ export function TokensTab({ tokens }: { tokens: TokenRow[] }) {
 				action="Revoke"
 				cancel="Keep it"
 				onCancel={() => setAsking(false)}
+				onClosed={focus.back}
 				onConfirm={() => revoking && confirmRevoke(revoking.token)}
 			>
 				{revoking?.last
-					? "This is your only active token. Your iPhone will stop recording payments until you give it a new one."
+					? "This is your only active token. Your iPhone will stop recording payments until you give it a new one. This can't be undone."
 					: "Any device using it stops recording payments at once. This can't be undone."}
 			</Confirm>
 		</Stack>
@@ -136,9 +143,11 @@ function describe(token: TokenRow): string {
 function NewToken({
 	opened,
 	onClose,
+	onClosed,
 }: {
 	opened: boolean;
 	onClose: () => void;
+	onClosed: () => void;
 }) {
 	const router = useRouter();
 	const create = useServerFn(createIngestToken);
@@ -170,12 +179,35 @@ function NewToken({
 		await router.invalidate();
 	}
 
+	// Leaving the page would lose the token for good. Login is let through: it can't be stopped.
+	useBlocker({
+		shouldBlockFn: ({ next }) =>
+			opened && token !== null && next.pathname !== "/login",
+		enableBeforeUnload: () => opened && token !== null,
+	});
+	const field = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		if (token) field.current?.focus();
+	}, [token]);
+
+	const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+	async function copy(text: string) {
+		try {
+			await navigator.clipboard.writeText(text);
+			setCopied("yes");
+		} catch {
+			setCopied("failed");
+			field.current?.select();
+		}
+	}
+
 	// While the token is on screen or on its way, only the button closes this.
 	const locked = pending || token !== null;
 	return (
 		<Modal
 			opened={opened}
 			onClose={onClose}
+			onExitTransitionEnd={onClosed}
 			title={token ? "Copy your new token" : "New token"}
 			centered
 			withCloseButton={!locked}
@@ -190,18 +222,24 @@ function NewToken({
 						put it after "Bearer " in the Authorization header.
 					</Text>
 					<TextInput
+						ref={field}
 						aria-label="Token"
 						value={token}
 						readOnly
 						onFocus={(event) => event.currentTarget.select()}
-						data-autofocus
 					/>
+					<Text
+						role="alert"
+						c={colors.beni}
+						display={copied === "failed" ? undefined : "none"}
+					>
+						{copied === "failed" &&
+							"Couldn't copy it. Select the token above and copy it yourself."}
+					</Text>
 					<Group justify="flex-end">
-						<CopyButton value={token} timeout={4000}>
-							{({ copied, copy }) => (
-								<Button onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
-							)}
-						</CopyButton>
+						<Button onClick={() => copy(token)}>
+							{copied === "yes" ? "Copied" : "Copy"}
+						</Button>
 						<Button variant="default" onClick={onClose}>
 							Done
 						</Button>

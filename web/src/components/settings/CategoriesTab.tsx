@@ -19,6 +19,7 @@ import {
 	cannotDelete,
 	FIXED,
 	MAX_DESCRIPTION,
+	mentioning,
 	recountText,
 	usage,
 	validateCategory,
@@ -33,6 +34,7 @@ import {
 import { tokens as colors } from "../../theme";
 import { Confirm } from "../Confirm";
 import { Notice } from "./Notice";
+import { useFocusBack } from "./useFocusBack";
 
 const TYPES = GROUPS.map(({ type, group }) => ({ value: type, label: group }));
 const typeLabel = (type: string) =>
@@ -54,8 +56,10 @@ export function CategoriesTab({
 	const [asking, setAsking] = useState(false);
 	const [pending, setPending] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const focus = useFocusBack();
 
 	function open(row?: CategorySettingsRow) {
+		setError(null);
 		setEditing(row);
 		setCount(count + 1);
 		setEditorOpen(true);
@@ -64,7 +68,11 @@ export function CategoriesTab({
 	function askDelete(row: CategorySettingsRow) {
 		const reason = cannotDelete(row);
 		setError(reason);
-		if (reason) return;
+		if (reason) {
+			// The counts may be old: the next try uses fresh ones.
+			router.invalidate();
+			return;
+		}
 		setDeleting(row.name);
 		setAsking(true);
 	}
@@ -81,10 +89,11 @@ export function CategoriesTab({
 		}
 		await router.invalidate({ sync: true });
 		setPending(null);
+		focus.back();
 	}
 
 	return (
-		<Stack gap="md">
+		<Stack gap="md" {...focus.root}>
 			<Group justify="space-between" align="flex-start">
 				<Text c={colors.ink2} maw="60ch" flex="1 1 260px">
 					The descriptions tell the AI which category to pick, so spell out what
@@ -137,6 +146,16 @@ export function CategoriesTab({
 				names={categories.map(({ name }) => name)}
 				opened={editorOpen}
 				onClose={() => setEditorOpen(false)}
+				onClosed={focus.back}
+				onRenamed={(from, to) =>
+					setError(
+						mentioning(
+							categories.filter(({ name }) => name !== from),
+							from,
+							to,
+						),
+					)
+				}
 			/>
 			<Confirm
 				opened={asking}
@@ -144,6 +163,7 @@ export function CategoriesTab({
 				action="Delete"
 				cancel="Keep it"
 				onCancel={() => setAsking(false)}
+				onClosed={focus.back}
 				onConfirm={() => deleting && confirmDelete(deleting)}
 			>
 				Nothing uses it yet. The AI will stop picking it.
@@ -153,18 +173,22 @@ export function CategoriesTab({
 }
 
 const CHANGED =
-	"This changed since you opened it. Close this and open it again.";
+	"This was changed or deleted since you opened it. Close this to see it as it is now.";
 
 function CategoryEditor({
 	row,
 	names,
 	opened,
 	onClose,
+	onClosed,
+	onRenamed,
 }: {
 	row: CategorySettingsRow | undefined;
 	names: string[];
 	opened: boolean;
 	onClose: () => void;
+	onClosed: () => void;
+	onRenamed: (from: string, to: string) => void;
 }) {
 	const router = useRouter();
 	const create = useServerFn(createCategory);
@@ -183,6 +207,7 @@ function CategoryEditor({
 
 	function submit(event: FormEvent) {
 		event.preventDefault();
+		setProblem(null);
 		const checked = validateCategory(
 			{ name, type, description },
 			names.filter((other) => other !== row?.name),
@@ -213,12 +238,14 @@ function CategoryEditor({
 						},
 					})
 				: await create({ data: value });
-			if (done?.result === "saved") onClose();
-			else if (done?.result === "taken")
+			if (done?.result === "saved") {
+				onClose();
+				if (row && value.name !== row.name) onRenamed(row.name, value.name);
+			} else if (done?.result === "taken")
 				setErrors({ name: "You already have this category" });
 			else if (done) setProblem(CHANGED);
 		} catch {
-			setProblem("Something went wrong. Check the list and try again.");
+			setProblem("This may not have saved. Close it and check the list.");
 		}
 		await router.invalidate({ sync: true });
 		sending.current = false;
@@ -231,6 +258,7 @@ function CategoryEditor({
 			<Modal
 				opened={opened}
 				onClose={onClose}
+				onExitTransitionEnd={onClosed}
 				title={row ? "Edit category" : "Add category"}
 				centered
 				withCloseButton={!pending}

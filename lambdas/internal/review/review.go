@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/merchant"
@@ -18,6 +19,8 @@ var (
 	ErrAlreadyReviewed = errors.New("transaction already reviewed")
 	ErrNotFound        = errors.New("transaction not found")
 	ErrNoCategory      = errors.New("transaction has no category")
+	// ErrUnknownCategory means the category was renamed or deleted since the picker was drawn.
+	ErrUnknownCategory = errors.New("category does not exist")
 )
 
 // pageSize is how many review cards /review sends at once.
@@ -108,6 +111,9 @@ func (s *Service) ReviewTransaction(ctx context.Context, userID, txnID uuid.UUID
 	return txn, nil
 }
 
+// foreignKeyViolation is Postgres's code for a reference to a missing row.
+const foreignKeyViolation = "23503"
+
 func (s *Service) ChangeCategory(ctx context.Context, userID, txnID uuid.UUID, category string, remember bool) error {
 	return s.Store.InTx(ctx, func(q TxQueries) error {
 		txn, err := q.GetTransactionForReview(ctx, db.GetTransactionForReviewParams{
@@ -126,6 +132,11 @@ func (s *Service) ChangeCategory(ctx context.Context, userID, txnID uuid.UUID, c
 			ID:       txnID,
 			UserID:   userID,
 		})
+		// The category is this statement's only foreign key that can fail.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation {
+			return ErrUnknownCategory
+		}
 		if err != nil {
 			return fmt.Errorf("correct category: %w", err)
 		}
