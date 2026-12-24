@@ -1,6 +1,12 @@
 import { expect, test } from "vitest";
 import { buildDashboard, type Dashboard, type Totals } from "./dashboard";
-import { change, comparison, headline, savingsRate } from "./dashboard-text";
+import {
+	change,
+	comparedWith,
+	comparison,
+	headline,
+	savingsRate,
+} from "./dashboard-text";
 
 const now = new Date("2026-12-20T04:00:00Z");
 const zero: Totals = { spent: 0, income: 0, saved: 0, payments: 0 };
@@ -112,3 +118,11 @@ test.each([
 	[-100, -5, "–"],
 ])("savings rate: %i of %i is %s", (saved, income, text) =>
 	expect(savingsRate({ ...zero, saved, income })).toBe(text));
+
+test.each([
+	["2026-12", "2026-12-20T04:00Z", "vs 1–20 Nov"],
+	["2026-12", "2026-12-01T04:00Z", "vs 1 Nov"],
+	["2026-03", "2026-03-31T04:00Z", "vs February"],
+	["2026-01", "2026-12-20T04:00Z", "vs December"],
+])("comparedWith(%s) at %s = %s", (month, at, text) =>
+	expect(comparedWith(month, new Date(at))).toBe(text));

@@ -74,6 +74,15 @@ function incomeSentence({ isCurrent, now }: Dashboard): string {
 	return isCurrent ? `Income so far is ${amount}.` : `Income was ${amount}.`;
 }
 
+// What the badges and changes are measured against: "vs 1–20 Nov", or "vs November" for all of it.
+export function comparedWith(month: Month, now: Date): string {
+	const { throughDay } = comparisonRange(month, now);
+	const name = monthName(addMonths(month, -1));
+	if (throughDay === null) return `vs ${name}`;
+	const days = throughDay === 1 ? "1" : `1–${throughDay}`;
+	return `vs ${days} ${name.slice(0, 3)}`;
+}
+
 export interface Badge {
 	text: string;
 	tone: "good" | "bad" | "same";

@@ -153,7 +153,7 @@ formatWholeDollars: 127240 -> "$1,272"; 49 -> "$0"; -2050 -> "-$21"
 
 ```ts
 listDashboardRows(sql, userId, start: Date, end: Date): Promise<DashboardRow[]>   // LEFT JOIN categories
-interface DashboardPage extends Dashboard { months: Month[]; headline; comparison: string; statNotes: { spent: string } }
+interface DashboardPage extends Dashboard { months: Month[]; headline; comparison: string; comparedWith: string }
 loadDashboard(sql, userId, month: Month | null, now: Date): Promise<DashboardPage>
 getDashboard({ month?: string })        // GET, through runAsUser with currentPage
 ```
@@ -169,7 +169,7 @@ agrees with the bot: read `spendingTotal` from lambdas/internal/db/review.sql.go
 ```
 
 - [ ] **Step 2:** `npm --prefix web run test:db`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Read from the start of `addMonths(month, -5)` to the end of `month`. `statNotes.spent` is "vs 1–20 Nov" or "vs November". A bad `month` means the current one, as on Transactions.
+- [ ] **Step 3: Implement.** Read from the start of `addMonths(month, -5)` to the end of `month`. `comparedWith` is "vs 1–20 Nov" or "vs November". A bad `month` means the current one, as on Transactions.
 - [ ] **Step 4:** test, test:db, typecheck, check, build. Expected: pass; no server code in `.output/public`.
 - [ ] **Step 5: Commit**
 
@@ -179,7 +179,7 @@ agrees with the bot: read `spendingTotal` from lambdas/internal/db/review.sql.go
 
 - [ ] **Step 1: The route.** `?month=` in the URL through `parseMonth`; `keepLast` keyed by month with `StaleNotice`; `LoadError`. The page dims while another month loads, as Transactions does.
 - [ ] **Step 2: The top.** The headline is the `h1` (32 px, 24 px on a phone, amount in bold), with the month picker on the right (below it on a phone) and the comparison line underneath.
-- [ ] **Step 3: Four cards,** two across below 960 px. Notes: "Salary and other income", `statNotes.spent`, "Income + credit − spent", "Of income". Badges on Total spent (down is good) and Net savings (up is good).
+- [ ] **Step 3: Four cards,** two across below 960 px. Notes: "Salary and other income", `comparedWith`, "Income + credit − spent", "Of income". Badges on Total spent (down is good) and Net savings (up is good).
 - [ ] **Step 4: The notice.** "3 payments need a category. They aren't counted in any total yet." with [Review them] to `/review`, singular for one. Only when above 0.
 - [ ] **Step 5: Check in a browser** at 1280 and 390 px, with the browser set to New York time: numbers against `psql`, changing month, Back, reload, an empty month, a failed refresh, no console warnings.
 - [ ] **Step 6:** test, test:db, typecheck, check, build. Expected: pass.
