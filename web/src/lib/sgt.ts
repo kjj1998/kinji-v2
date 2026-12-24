@@ -121,6 +121,12 @@ export function formatSgt(iso: string): string {
 	return `${dayLabel(day, true)}, ${sgtTime(new Date(iso))}`;
 }
 
+// "22 Dec 2026", for dates that can be years old.
+export function sgtDate(iso: string): string {
+	const day = sgtDay(new Date(iso));
+	return `${dayLabel(day)} ${day.slice(0, 4)}`;
+}
+
 // "10:42".
 export function sgtTime(at: Date): string {
 	return sgtClock(at).toISOString().slice(11, 16);

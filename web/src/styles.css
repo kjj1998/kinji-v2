@@ -106,3 +106,28 @@
 		font-size: 16px;
 	}
 }
+
+/* Rows of the settings lists: text, then a button. */
+.kinji-list {
+	margin: 0;
+	padding: 4px 18px;
+	background: #ffffff; /* tokens.panel */
+	list-style-type: "";
+	overflow-wrap: anywhere;
+}
+
+.kinji-list > li {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 0;
+}
+
+.kinji-list > li + li {
+	border-top: 1px solid #e7e9f0; /* tokens.rule */
+}
+
+.kinji-list button {
+	flex: none;
+}

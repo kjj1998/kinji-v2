@@ -8,6 +8,7 @@ import {
 	monthLabel,
 	monthRange,
 	parseMonth,
+	sgtDate,
 	sgtDay,
 	toSgtInput,
 } from "./sgt";
@@ -112,3 +113,6 @@ test.each([
 		end: new Date(end),
 		throughDay,
 	}));
+
+test("sgtDate has the year", () =>
+	expect(sgtDate("2026-12-31T16:00:00Z")).toBe("1 Jan 2027"));
