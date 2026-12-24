@@ -8,6 +8,7 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 import { KinjiMark } from "../components/KinjiMark";
+import { LoadError } from "../components/LoadError";
 import { authClient } from "../lib/auth-client";
 import { getSessionUser } from "../server/session";
 import { tokens } from "../theme";
@@ -23,6 +24,8 @@ export const Route = createFileRoute("/_authed")({
 		return { user };
 	},
 	component: AuthedLayout,
+	// The session lookup itself can fail, e.g. when the database is down.
+	errorComponent: LoadError,
 });
 
 const links = [
