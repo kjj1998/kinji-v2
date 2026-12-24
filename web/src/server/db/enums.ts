@@ -26,3 +26,7 @@ export type CategoryType = (typeof CATEGORY_TYPES)[number];
 // api_tokens.scope (00001_init.sql)
 export const TOKEN_SCOPES = ["ingest"] as const;
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
+
+// merchant_aliases.origin (00005_transactions.sql)
+export const ALIAS_ORIGINS = ["user", "llm"] as const;
+export type AliasOrigin = (typeof ALIAS_ORIGINS)[number];

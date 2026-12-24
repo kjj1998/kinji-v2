@@ -118,6 +118,7 @@
 
 .kinji-list > li {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: space-between;
 	align-items: center;
 	gap: 12px;
@@ -126,6 +127,10 @@
 
 .kinji-list > li + li {
 	border-top: 1px solid #e7e9f0; /* tokens.rule */
+}
+
+.kinji-list > li > :first-child {
+	flex: 1 1 160px;
 }
 
 .kinji-list button {

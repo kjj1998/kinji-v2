@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { hashToken } from "../token";
 import { createSql } from "./client";
-import { createToken, listTokens, revokeToken } from "./settings";
+import {
+	createToken,
+	deleteAlias,
+	listAliases,
+	listTokens,
+	revokeToken,
+	updateAlias,
+} from "./settings";
 
 function requiredUrl(name: string): string {
 	const url = process.env[name];
@@ -107,4 +114,80 @@ test("revoke: only once, and only this user's", async () => {
 	const { revokedAt } = await onlyToken(me);
 	expect(await revokeToken(app, me, mine.id)).toBe("gone");
 	expect((await onlyToken(me)).revokedAt).toBe(revokedAt);
+});
+
+// --- Remembered merchants ---
+
+async function seedAlias(userId: string, rawName: string, merchant = "Koufu") {
+	await admin`
+		INSERT INTO merchant_aliases (user_id, raw_name, merchant, category, origin, updated_at)
+		VALUES (${userId}, ${rawName}, ${merchant}, 'Food', 'llm', '2026-12-01T00:00:00.123456Z')`;
+}
+
+const alias = async (userId: string, rawName: string) =>
+	(await listAliases(app, userId)).find((row) => row.rawName === rawName);
+
+test("aliases: this user's, by the name shown", async () => {
+	await seedAlias(me, "ZARA", "Zara");
+	await seedAlias(me, "KOUFU 2");
+	await seedAlias(me, "KOUFU 1");
+	await seedAlias(me, "YA KUN", "apple");
+	await seedAlias(other, "NOT MINE");
+	expect((await listAliases(app, me)).map((row) => row.rawName)).toEqual([
+		"YA KUN",
+		"KOUFU 1",
+		"KOUFU 2",
+		"ZARA",
+	]);
+	expect(await alias(me, "ZARA")).toEqual({
+		rawName: "ZARA",
+		merchant: "Zara",
+		category: "Food",
+		origin: "llm",
+		version: expect.stringContaining(".123456"),
+	});
+});
+
+test("alias update: becomes the user's own, and only theirs changes", async () => {
+	await seedAlias(me, "KOUFU");
+	await seedAlias(other, "KOUFU");
+	const before = await alias(me, "KOUFU");
+	if (!before) throw new Error("no alias");
+	const values = { merchant: "Koufu Tampines", category: "Groceries" };
+	expect(await updateAlias(app, me, { ...before, ...values })).toBe("saved");
+	const after = await alias(me, "KOUFU");
+	expect(after).toMatchObject({ ...values, origin: "user" });
+	expect(after?.version).not.toBe(before.version);
+	expect(await alias(other, "KOUFU")).toMatchObject({
+		merchant: "Koufu",
+		origin: "llm",
+	});
+
+	// The page still holds the old version.
+	expect(await updateAlias(app, me, { ...before, merchant: "Late" })).toBe(
+		"changed",
+	);
+	expect(await deleteAlias(app, me, before)).toBe("changed");
+	expect(await alias(me, "KOUFU")).toEqual(after);
+});
+
+test("alias update: a category that no longer exists changes nothing", async () => {
+	await seedAlias(me, "KOUFU");
+	const before = await alias(me, "KOUFU");
+	if (!before) throw new Error("no alias");
+	expect(await updateAlias(app, me, { ...before, category: "Gone" })).toBe(
+		"missing_category",
+	);
+	expect(await alias(me, "KOUFU")).toEqual(before);
+});
+
+test("alias delete: once, and only this user's", async () => {
+	await seedAlias(me, "KOUFU");
+	await seedAlias(other, "KOUFU");
+	const mine = await alias(me, "KOUFU");
+	if (!mine) throw new Error("no alias");
+	expect(await deleteAlias(app, me, mine)).toBe("deleted");
+	expect(await deleteAlias(app, me, mine)).toBe("gone");
+	expect(await updateAlias(app, me, mine)).toBe("gone");
+	expect(await alias(other, "KOUFU")).toBeDefined();
 });

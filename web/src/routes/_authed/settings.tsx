@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { LoadError } from "../../components/LoadError";
 import { StaleNotice } from "../../components/StaleNotice";
+import { MerchantsTab } from "../../components/settings/MerchantsTab";
 import { TokensTab } from "../../components/settings/TokensTab";
 import { keepLast } from "../../lib/keep-last";
 import { parseTab, TABS, type Tab } from "../../lib/settings";
@@ -49,6 +50,9 @@ function Settings() {
 				</Tabs.List>
 				<Tabs.Panel value="tokens">
 					<TokensTab tokens={data.tokens} />
+				</Tabs.Panel>
+				<Tabs.Panel value="merchants">
+					<MerchantsTab aliases={data.aliases} categories={data.categories} />
 				</Tabs.Panel>
 			</Tabs>
 		</Stack>

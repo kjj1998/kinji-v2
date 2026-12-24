@@ -2,6 +2,9 @@
 
 import type postgres from "postgres";
 import { generateToken, hashToken } from "../token";
+import type { AliasOrigin } from "./enums";
+import { isMissingCategory } from "./errors";
+import type { Conflict } from "./transactions";
 
 export interface TokenRow {
 	id: string;
@@ -61,4 +64,79 @@ export async function revokeToken(
 		UPDATE api_tokens SET revoked_at = now()
 		WHERE id = ${id} AND user_id = ${userId} AND revoked_at IS NULL`;
 	return result.count > 0 ? "revoked" : "gone";
+}
+
+export interface AliasRow {
+	// The bank's name, normalized: the key enrich looks up.
+	rawName: string;
+	merchant: string;
+	category: string;
+	origin: AliasOrigin;
+	// updated_at as text, which keeps the microseconds a JS Date would drop.
+	version: string;
+}
+
+export interface AliasKey {
+	rawName: string;
+	version: string;
+}
+
+export interface AliasInput extends AliasKey {
+	merchant: string;
+	category: string;
+}
+
+export async function listAliases(
+	sql: postgres.Sql,
+	userId: string,
+): Promise<AliasRow[]> {
+	const rows = await sql<AliasRow[]>`
+		SELECT raw_name AS "rawName", merchant, category, origin, updated_at::text AS version
+		FROM merchant_aliases
+		WHERE user_id = ${userId}
+		ORDER BY lower(merchant), raw_name`;
+	return [...rows];
+}
+
+// "missing_category": deleted or renamed since the page listed it.
+export async function updateAlias(
+	sql: postgres.Sql,
+	userId: string,
+	{ rawName, version, merchant, category }: AliasInput,
+): Promise<"saved" | "missing_category" | Conflict> {
+	try {
+		const result = await sql`
+			UPDATE merchant_aliases
+			SET merchant = ${merchant}, category = ${category}, origin = 'user', updated_at = now()
+			WHERE user_id = ${userId} AND raw_name = ${rawName}
+				AND updated_at = ${version}::text::timestamptz`;
+		return result.count > 0 ? "saved" : aliasConflict(sql, userId, rawName);
+	} catch (e) {
+		if (isMissingCategory(e)) return "missing_category";
+		throw e;
+	}
+}
+
+export async function deleteAlias(
+	sql: postgres.Sql,
+	userId: string,
+	{ rawName, version }: AliasKey,
+): Promise<"deleted" | Conflict> {
+	const result = await sql`
+		DELETE FROM merchant_aliases
+		WHERE user_id = ${userId} AND raw_name = ${rawName}
+			AND updated_at = ${version}::text::timestamptz`;
+	return result.count > 0 ? "deleted" : aliasConflict(sql, userId, rawName);
+}
+
+// Why a write matched no row.
+async function aliasConflict(
+	sql: postgres.Sql,
+	userId: string,
+	rawName: string,
+): Promise<Conflict> {
+	const rows = await sql`
+		SELECT raw_name FROM merchant_aliases
+		WHERE user_id = ${userId} AND raw_name = ${rawName}`;
+	return rows.length > 0 ? "changed" : "gone";
 }

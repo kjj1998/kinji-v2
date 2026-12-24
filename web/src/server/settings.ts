@@ -3,9 +3,21 @@
 import { createServerFn } from "@tanstack/react-start";
 import { runAsUser } from "./data-fn";
 import { sql } from "./db/client";
-import { createToken, revokeToken } from "./db/settings";
+import {
+	type AliasInput,
+	type AliasKey,
+	createToken,
+	deleteAlias,
+	revokeToken,
+	updateAlias,
+} from "./db/settings";
 import { currentPage, requireSessionUserId } from "./session";
-import { loadSettings, parseTokenName } from "./settings-logic";
+import {
+	loadSettings,
+	parseAlias,
+	parseAliasKey,
+	parseTokenName,
+} from "./settings-logic";
 import { parseId } from "./transactions-logic";
 
 export const getSettings = createServerFn({ method: "GET" }).handler(() =>
@@ -34,6 +46,26 @@ export const revokeIngestToken = createServerFn({ method: "POST" })
 		runAsUser(
 			requireSessionUserId,
 			async (userId) => ({ result: await revokeToken(sql(), userId, data.id) }),
+			currentPage,
+		),
+	);
+
+export const saveAlias = createServerFn({ method: "POST" })
+	.validator((raw: AliasInput) => parseAlias(raw))
+	.handler(({ data }) =>
+		runAsUser(
+			requireSessionUserId,
+			async (userId) => ({ result: await updateAlias(sql(), userId, data) }),
+			currentPage,
+		),
+	);
+
+export const removeAlias = createServerFn({ method: "POST" })
+	.validator((raw: AliasKey) => parseAliasKey(raw))
+	.handler(({ data }) =>
+		runAsUser(
+			requireSessionUserId,
+			async (userId) => ({ result: await deleteAlias(sql(), userId, data) }),
 			currentPage,
 		),
 	);

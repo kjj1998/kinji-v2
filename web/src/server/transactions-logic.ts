@@ -9,6 +9,7 @@ import {
 	type TransactionForm,
 	validateForm,
 } from "../lib/transaction-form";
+import { isMissingCategory } from "./db/errors";
 import {
 	addTransaction,
 	type CategoryRow,
@@ -73,9 +74,13 @@ export function parseId(raw: unknown): string {
 	return matching(raw, UUID);
 }
 
+export function parseVersion(raw: unknown): string {
+	return matching(raw, VERSION);
+}
+
 export function parseKey(raw: unknown): TransactionKey {
 	const { id, version } = fields(raw);
-	return { id: parseId(id), version: matching(version, VERSION) };
+	return { id: parseId(id), version: parseVersion(version) };
 }
 
 // form stays unchecked here: validateForm takes anything and reports errors by field.
@@ -166,12 +171,6 @@ export async function createFromForm(
 	return orMissingCategory(async () => ({
 		result: await addTransaction(sql, userId, id, checked.values),
 	}));
-}
-
-// A category can be deleted or renamed after the page listed it. It is the only foreign key that
-// user input reaches.
-export function isMissingCategory(e: unknown): boolean {
-	return e instanceof Error && "code" in e && e.code === "23503";
 }
 
 async function orMissingCategory<T>(

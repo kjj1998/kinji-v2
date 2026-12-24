@@ -3,6 +3,7 @@
 
 import type postgres from "postgres";
 import { runAsUser } from "./data-fn";
+import { isMissingCategory } from "./db/errors";
 import {
 	listReview,
 	type ReviewConflict,
@@ -10,12 +11,7 @@ import {
 	recategorizeTransaction,
 } from "./db/review";
 import { type CategoryRow, listCategories } from "./db/transactions";
-import {
-	fields,
-	isMissingCategory,
-	parseKey,
-	type TransactionKey,
-} from "./transactions-logic";
+import { fields, parseKey, type TransactionKey } from "./transactions-logic";
 
 export interface ReviewPage {
 	rows: ReviewRow[];

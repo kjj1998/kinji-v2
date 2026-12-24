@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseTokenName } from "./settings-logic";
+import { parseAlias, parseAliasKey, parseTokenName } from "./settings-logic";
 
 test("a token's name is trimmed, 1 to 50 characters", () => {
 	expect(parseTokenName({ name: "  iPhone " })).toEqual({ name: "iPhone" });
@@ -7,4 +7,26 @@ test("a token's name is trimmed, 1 to 50 characters", () => {
 	for (const name of ["", "  ", "a".repeat(51), "a\0b", 5, undefined])
 		expect(() => parseTokenName({ name })).toThrow("Invalid request");
 	expect(() => parseTokenName(null)).toThrow("Invalid request");
+});
+
+const key = { rawName: "KOUFU", version: "2026-12-01 00:00:00.123456+00" };
+
+test("an alias's name is trimmed, 1 to 200 characters", () => {
+	const input = { ...key, merchant: " Koufu ", category: "Food" };
+	expect(parseAlias(input)).toEqual({
+		...key,
+		merchant: "Koufu",
+		category: "Food",
+	});
+	for (const bad of [
+		{ merchant: " " },
+		{ merchant: "a".repeat(201) },
+		{ merchant: "a\0" },
+		{ category: "" },
+		{ category: 5 },
+		{ rawName: "" },
+		{ version: "now()" },
+	])
+		expect(() => parseAlias({ ...input, ...bad })).toThrow("Invalid request");
+	expect(parseAliasKey(input)).toEqual(key);
 });
