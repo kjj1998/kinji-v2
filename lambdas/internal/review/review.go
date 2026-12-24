@@ -118,8 +118,10 @@ func (s *Service) ChangeCategory(ctx context.Context, userID, txnID uuid.UUID, c
 		if err != nil {
 			return fmt.Errorf("correct category: %w", err)
 		}
+		// The row was there just now, so it was handled in the meantime, or before an old picker in
+		// the chat was tapped.
 		if rows == 0 {
-			return ErrNotFound
+			return ErrAlreadyReviewed
 		}
 
 		if remember && CanRememberMerchant(txn) {

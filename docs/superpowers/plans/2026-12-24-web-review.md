@@ -152,3 +152,19 @@ count: a failing query gives null and logs only the code
 
 - Dashboard (row 30), settings (row 31), bulk approve, undo.
 - Still open: login says "Wrong username or password" when the database is down; log out has no error handling; approving an old workflow run deploys the newest image; no favicon.
+
+## Decisions made while building
+
+- Task 2: returnPath lives in lib/redirect.ts beside safeRedirect, not data-fn.ts — in data-fn it made session.ts and data-fn.ts import each other — cost if wrong: none.
+- Task 2: getReviewCount returns null when signed out too, instead of redirecting — the _authed guard already does that on each navigation — cost: none.
+- Task 3: Back with unsaved edits stays on the page and asks; Discard closes the drawer without leaving, so leaving takes a second Back — resuming the blocked navigation breaks when Back is pressed twice — cost: one more press.
+- Task 3: reloading or closing the tab with unsaved edits also asks (browser's own dialog) — same loss — cost: one extra prompt.
+- Task 3: "Already reviewed" and "deleted" notices name the payment and show above the list, since the card is gone — cost: none.
+- Final: "Already reviewed" notice above the list (Task 3) was wrong; now fixed to the bottom of the screen until dismissed.
+- Final: Save as <category> on a $0.00 payment stays allowed (approved plan, same as bot) — cost: it leaves the inbox at $0.00.
+
+## Left for later
+
+- ~~bot: an old Telegram category picker can overwrite a web decision~~ Fixed 2026-12-24: `CorrectCategory` only updates `needs_review` rows, and the bot answers "Already reviewed".
+- server-function wiring (session id, Referer/Host argument order) has no automated test; covered by the browser check only.
+- identical button names across cards and Approve's reason not linked for screen readers; gold focus ring 1.92:1; notes unlabelled; "payment"/"transaction" mixed; drawer-saved card stays until reload; handled card flashes on return mid-save; a background refresh can change a suggestion just before a click.

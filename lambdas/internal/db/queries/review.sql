@@ -29,10 +29,10 @@ WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND status = 'needs_revi
 -- name: CorrectCategory :execrows
 UPDATE transactions
 SET category    = sqlc.arg(category)::text,
-    status      = CASE WHEN status = 'needs_review' THEN 'provisional' ELSE status END,
+    status      = 'provisional',
     reviewed_at = now(),
     updated_at  = now()
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND status = 'needs_review';
 
 -- name: RememberMerchant :exec
 INSERT INTO merchant_aliases (user_id, raw_name, merchant, category, origin)

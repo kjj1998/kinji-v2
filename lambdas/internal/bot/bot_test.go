@@ -119,10 +119,11 @@ func (f *fakeService) ChangeCategory(_ context.Context, userID, txnID uuid.UUID,
 	if !ok {
 		return review.ErrNotFound
 	}
-	row.Category = pgtype.Text{String: category, Valid: true}
-	if row.Status == "needs_review" {
-		row.Status = "provisional"
+	if row.Status != "needs_review" {
+		return review.ErrAlreadyReviewed
 	}
+	row.Category = pgtype.Text{String: category, Valid: true}
+	row.Status = "provisional"
 	f.rows[txnID] = row
 	return nil
 }
@@ -869,6 +870,32 @@ func TestTaps(t *testing.T) {
 			}
 			checkEdits(t, e.sender.edits, edit(formatResolved(row, tc.result), nil))
 			checkAnswer(t, e.sender.answers, "Saved")
+			e.noLogs(t)
+		})
+	}
+
+	// The picker or the remember question was still open when the web app handled the transaction.
+	for _, tc := range []struct{ name, data string }{
+		{"set", "s:" + id + ":Food"},
+		{"set with a GRAB merchant", "s:" + grabTxnID.String() + ":Food"},
+		{"remember y", "r:" + id + ":Food:y"},
+		{"remember n", "r:" + id + ":Food:n"},
+	} {
+		t.Run(tc.name+" on a reviewed card redraws it resolved", func(t *testing.T) {
+			e := tapEnv(t)
+			txnID := testTxnID
+			if strings.Contains(tc.data, grabTxnID.String()) {
+				txnID = grabTxnID
+			}
+			row := e.svc.rows[txnID]
+			row.Status = "provisional"
+			e.svc.rows[txnID] = row
+			e.handleOK(t, tapUpdate(tc.data))
+			if e.svc.rows[txnID] != row {
+				t.Errorf("row = %+v, want it untouched", e.svc.rows[txnID])
+			}
+			checkEdits(t, e.sender.edits, edit(formatResolved(row, toastAlreadyReviewed), nil))
+			checkAnswer(t, e.sender.answers, toastAlreadyReviewed)
 			e.noLogs(t)
 		})
 	}

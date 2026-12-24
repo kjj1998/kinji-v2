@@ -267,7 +267,7 @@ func (s *fakeStore) CorrectCategory(ctx context.Context, arg db.CorrectCategoryP
 	}
 
 	txn, ok := s.owned(arg.ID, arg.UserID)
-	if !ok {
+	if !ok || txn.row.Status != "needs_review" {
 		return 0, nil
 	}
 	if !slices.ContainsFunc(s.categories, func(c db.ListCategoryNamesRow) bool { return c.Name == arg.Category }) {
@@ -276,9 +276,7 @@ func (s *fakeStore) CorrectCategory(ctx context.Context, arg db.CorrectCategoryP
 
 	now := time.Now().UTC()
 	txn.row.Category = pgtype.Text{String: arg.Category, Valid: true}
-	if txn.row.Status == "needs_review" {
-		txn.row.Status = "provisional"
-	}
+	txn.row.Status = "provisional"
 	txn.row.ReviewedAt = &now
 	s.txns[arg.ID] = txn
 	return 1, nil
@@ -397,29 +395,24 @@ func TestChangeCategory(t *testing.T) {
 		}
 	})
 
-	t.Run("provisional row keeps its status", func(t *testing.T) {
-		svc, s := newService()
-		id := s.addTxn(testUserID, "provisional", nil)
+	// An old picker in the chat, after the transaction was reviewed on the web.
+	for _, status := range []string{"provisional", "confirmed", "flagged"} {
+		t.Run(status+" row is already reviewed and stays as it is", func(t *testing.T) {
+			svc, s := newService()
+			id := s.addTxn(testUserID, status, nil)
+			before := s.row(t, id)
 
-		if err := svc.ChangeCategory(t.Context(), testUserID, id, "Food", false); err != nil {
-			t.Fatalf("ChangeCategory: %v", err)
-		}
-		if row := s.row(t, id); row.Category.String != "Food" || row.Status != "provisional" {
-			t.Errorf("Category %q, Status %q; want Food, provisional", row.Category.String, row.Status)
-		}
-	})
-
-	t.Run("confirmed row keeps its status", func(t *testing.T) {
-		svc, s := newService()
-		id := s.addTxn(testUserID, "confirmed", nil)
-
-		if err := svc.ChangeCategory(t.Context(), testUserID, id, "Food", false); err != nil {
-			t.Fatalf("ChangeCategory: %v", err)
-		}
-		if row := s.row(t, id); row.Status != "confirmed" {
-			t.Errorf("Status = %q, want confirmed", row.Status)
-		}
-	})
+			if err := svc.ChangeCategory(t.Context(), testUserID, id, "Food", true); !errors.Is(err, ErrAlreadyReviewed) {
+				t.Errorf("ChangeCategory = %v, want ErrAlreadyReviewed", err)
+			}
+			if row := s.row(t, id); row != before {
+				t.Errorf("row = %+v, want it untouched: %+v", row, before)
+			}
+			if len(s.aliases) != 0 {
+				t.Error("remembered a merchant for a reviewed transaction")
+			}
+		})
+	}
 
 	t.Run("another user's transaction is not found", func(t *testing.T) {
 		svc, s := newService()

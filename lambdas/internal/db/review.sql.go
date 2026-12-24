@@ -35,10 +35,10 @@ func (q *Queries) ApproveTransaction(ctx context.Context, arg ApproveTransaction
 const correctCategory = `-- name: CorrectCategory :execrows
 UPDATE transactions
 SET category    = $1::text,
-    status      = CASE WHEN status = 'needs_review' THEN 'provisional' ELSE status END,
+    status      = 'provisional',
     reviewed_at = now(),
     updated_at  = now()
-WHERE id = $2 AND user_id = $3
+WHERE id = $2 AND user_id = $3 AND status = 'needs_review'
 `
 
 type CorrectCategoryParams struct {

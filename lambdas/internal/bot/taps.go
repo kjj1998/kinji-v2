@@ -7,6 +7,7 @@ import (
 	"html"
 
 	"github.com/google/uuid"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/telegram"
 )
@@ -102,12 +103,7 @@ func (h *Handler) tapPick(ctx context.Context, userID uuid.UUID, msg *telegram.M
 	}
 
 	if txn.Status != "needs_review" {
-		message := formatResolved(txn, toastAlreadyReviewed)
-		err = h.Sender.EditMessageText(ctx, msg.Chat.ID, msg.MessageID, message, nil)
-		if err != nil {
-			return "", fmt.Errorf("edit card: %w", err)
-		}
-		return "", review.ErrAlreadyReviewed
+		return "", h.redrawReviewed(ctx, msg, txn)
 	}
 
 	categories, err := h.Service.RetrieveCategoryNames(ctx, txn.Direction)
@@ -129,12 +125,27 @@ func (h *Handler) tapPick(ctx context.Context, userID uuid.UUID, msg *telegram.M
 	return "", nil
 }
 
+// redrawReviewed removes the buttons from a card that was handled elsewhere, e.g. on the web, and
+// shows what it was saved as. Always returns an error: ErrAlreadyReviewed, or why the edit failed.
+func (h *Handler) redrawReviewed(ctx context.Context, msg *telegram.Message, txn db.GetTransactionForReviewRow) error {
+	message := formatResolved(txn, toastAlreadyReviewed)
+	err := h.Sender.EditMessageText(ctx, msg.Chat.ID, msg.MessageID, message, nil)
+	if err != nil {
+		return fmt.Errorf("edit card: %w", err)
+	}
+	return review.ErrAlreadyReviewed
+}
+
 // tapSet handles a picked category: asks "Remember this merchant?" when that makes sense,
 // otherwise applies the category straight away.
 func (h *Handler) tapSet(ctx context.Context, userID uuid.UUID, msg *telegram.Message, cb callback) (string, error) {
 	txn, err := h.Service.ReviewTransaction(ctx, userID, cb.TxnID)
 	if err != nil {
 		return "", err
+	}
+
+	if txn.Status != "needs_review" {
+		return "", h.redrawReviewed(ctx, msg, txn)
 	}
 
 	if !review.CanRememberMerchant(txn) {
@@ -163,14 +174,18 @@ func (h *Handler) tapRemember(ctx context.Context, userID uuid.UUID, msg *telegr
 // applyCategory changes the category and redraws the card as "✅ <category>", adding
 // " (remembered)" when remember is true.
 func (h *Handler) applyCategory(ctx context.Context, userID uuid.UUID, msg *telegram.Message, txnID uuid.UUID, category string, remember bool) (string, error) {
-	err := h.Service.ChangeCategory(ctx, userID, txnID, category, remember)
-	if err != nil {
-		return "", err
+	changeErr := h.Service.ChangeCategory(ctx, userID, txnID, category, remember)
+	if changeErr != nil && !errors.Is(changeErr, review.ErrAlreadyReviewed) {
+		return "", changeErr
 	}
 
 	txn, err := h.Service.ReviewTransaction(ctx, userID, txnID)
 	if err != nil {
 		return "", err
+	}
+
+	if changeErr != nil {
+		return "", h.redrawReviewed(ctx, msg, txn)
 	}
 
 	resultLine := category
