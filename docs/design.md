@@ -654,7 +654,7 @@ Design: `docs/superpowers/specs/2026-12-19-web-app-design.md`. Rows 24 and 25 wa
 | # | What | Depends on | Notes |
 |---|---|---|---|
 | 27 | Foundation | 20 | **Done 2026-12-22**, live at the domain and checked there (HTTPS, login, logout, login guard, sign-up refused). `/web` scaffold (TanStack Start, Mantine, Biome), Better Auth tables and `app` role migrations, `set-password`, login, authenticated shell, Docker image, CI, deploy to a new droplet (`infra/droplet`) replacing Kinji, `/web` commands in CLAUDE.md |
-| 28 | Transactions page | 27 | Grid, filters, edit drawer (remember, optimistic concurrency on `updated_at`), delete, add |
+| 28 | Transactions page | 27 | **Done 2026-12-24**, live, confirmed by the owner (`docs/superpowers/plans/2026-12-23-web-transactions.md`). Grid, filters in the URL, edit drawer (rename, recategorize, remember, optimistic concurrency on `updated_at`), delete, add. SQL is tested on a throwaway Postgres as the `app` role (`npm run test:db`), also in CI |
 | 29 | Web review inbox | 28 | `needs_review` list, approve, recategorize, edit, delete |
 | 30 | Dashboard | 27 | Port of Kinji's Overview |
 | 31 | Settings | 27 | Tokens, aliases, categories (retires `db/data/categories.sql`), Telegram linking (`telegram_link_codes`, bot `/start <code>`) |

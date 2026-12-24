@@ -256,3 +256,24 @@ an invalid month in the URL falls back to the current month
 
 - Review inbox (row 29) and dashboard (row 30).
 - Carried over from slice 1: login says "Wrong username or password" when the database is down; log out has no error handling; approving an old workflow run deploys the newest image.
+
+## Decisions made while building
+
+Each with its reason and what it costs if wrong.
+
+- Task 1: normalizeRawName follows Go's exact space set and one-to-one uppercasing (checked by running Go), not JS trim/toUpperCase — a different key would make a remembered merchant never match — cost if wrong: none.
+- Task 1: NUL characters are dropped from form text — Postgres text rejects them, which would surface as a database error — cost if wrong: none.
+- Task 2: merchant filter searches coalesce(merchant, merchant_raw), i.e. the name the page shows — cost if wrong: searching the bank's name of a renamed merchant finds nothing.
+- Task 3: logic and input checks live in transactions-logic.ts, transactions.ts holds only server functions — routes import the latter, and helpers exported beside a server function can reach the browser bundle — cost if wrong: one extra file.
+- Task 3: fixed a slice 1 bug here: auth.ts pg Pool had no 'error' listener, so a dropped idle connection was an uncaughtException dump (host, user) — test RED→GREEN, and proved with a real drop — cost if wrong: none.
+- Task 4: below 960px the grid is two columns (merchant over category · date; amount), not the wide columns minus status and notes — at 390px the amount was off screen — cost if wrong: none.
+- Task 4: load failures show one fixed message (LoadError), not the error's own — it can be the browser's or Better Auth's; also set on _authed, whose session lookup fails first when the DB is down (it replaces the sidebar too) — cost if wrong: less specific text.
+- Task 4: Figures component: only digits are tabular — the font's tabular figures widen "." and "," — cost if wrong: none; dashboard reuses it.
+- Task 4: [Add transaction] and what opening a row does move to Task 5 — nothing to open yet; click/Enter to be checked there — cost: rows look clickable but do nothing until Task 5.
+- Task 5: TransactionDrawer also takes `opened`, and keeps `mode` while sliding shut — otherwise its content vanishes mid-animation — cost: slice 3 passes one more prop.
+- Task 5: a request that fails shows "Couldn't save this. Check your connection, or try again in a minute.", not the thrown message — offline gives the browser's "Failed to fetch" — cost: none.
+- Task 5: after "changed", the latest version replaces what was typed (spec: reloads it) — cost: the edit is retyped.
+- Task 5: Drawer and Modal are white via the theme; fields are 16px below 960px (iPhone Safari zoom; not checked on a real iPhone) — cost: none.
+- Final: draft lost when the session expires stands (spec: redirect to login) — cost: retype.
+- Final: a 0.00 capture needs an amount before it can be recategorized; stands (plan) — cost: one more field.
+- Final: drawer can't be closed during a request; stands, since closing would hide the outcome — cost: a hung connection holds it until the browser gives up.

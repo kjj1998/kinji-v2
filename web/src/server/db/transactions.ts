@@ -39,9 +39,12 @@ export interface CategoryRow {
 // "changed": the row was updated after the caller loaded it. "gone": deleted, or not this user's.
 export type Conflict = "changed" | "gone";
 
-type StoredRow = Omit<TransactionRow, "occurredAt"> & { occurredAt: Date };
+// What the driver returns for columns().
+export type StoredRow = Omit<TransactionRow, "occurredAt"> & {
+	occurredAt: Date;
+};
 
-function columns(sql: postgres.Sql) {
+export function columns(sql: postgres.Sql) {
 	return sql`
 		id,
 		occurred_at AS "occurredAt",
@@ -58,7 +61,9 @@ function columns(sql: postgres.Sql) {
 		updated_at::text AS version`;
 }
 
-function toRow(row: StoredRow): TransactionRow {
+export function toRow<T extends StoredRow>(
+	row: T,
+): Omit<T, "occurredAt"> & { occurredAt: string } {
 	return { ...row, occurredAt: row.occurredAt.toISOString() };
 }
 
@@ -153,21 +158,38 @@ export async function updateTransaction(
 			RETURNING merchant_raw AS "merchantRaw"`;
 		if (!row) return false;
 
-		// Decided from the stored name, not from what the browser sent.
-		if (remember && row.merchantRaw !== null && canRemember(row.merchantRaw)) {
-			await tx`
-				INSERT INTO merchant_aliases (user_id, raw_name, merchant, category, origin)
-				VALUES (${userId}, ${normalizeRawName(row.merchantRaw)},
-					${values.merchant ?? row.merchantRaw}, ${values.category}, 'user')
-				ON CONFLICT (user_id, raw_name) DO UPDATE
-				SET merchant   = EXCLUDED.merchant,
-				    category   = EXCLUDED.category,
-				    origin     = 'user',
-				    updated_at = now()`;
-		}
+		if (remember)
+			await rememberMerchant(tx, userId, {
+				merchantRaw: row.merchantRaw,
+				merchant: values.merchant,
+				category: values.category,
+			});
 		return true;
 	});
 	return saved ? "saved" : conflict(sql, userId, id);
+}
+
+// Teaches enrich this merchant, when that can work. Same as the bot's RememberMerchant. merchantRaw
+// comes from the stored row, never from the browser.
+export async function rememberMerchant(
+	tx: postgres.TransactionSql,
+	userId: string,
+	{
+		merchantRaw,
+		merchant,
+		category,
+	}: { merchantRaw: string | null; merchant: string | null; category: string },
+): Promise<void> {
+	if (merchantRaw === null || !canRemember(merchantRaw)) return;
+	await tx`
+		INSERT INTO merchant_aliases (user_id, raw_name, merchant, category, origin)
+		VALUES (${userId}, ${normalizeRawName(merchantRaw)}, ${merchant ?? merchantRaw},
+			${category}, 'user')
+		ON CONFLICT (user_id, raw_name) DO UPDATE
+		SET merchant   = EXCLUDED.merchant,
+		    category   = EXCLUDED.category,
+		    origin     = 'user',
+		    updated_at = now()`;
 }
 
 // Its transaction_sources rows go too (ON DELETE CASCADE); capture events stay.
