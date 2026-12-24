@@ -49,6 +49,11 @@ jobs:
         working-directory: lambdas
         run: go test ./...
 
+      # The bot's SQL on a throwaway Postgres (Docker), with only review_bot's permissions.
+      - name: go test (database)
+        working-directory: lambdas
+        run: bash scripts/with-db.sh go test ./internal/dbtest/
+
       - name: sqlc diff
         working-directory: lambdas
         run: sqlc diff

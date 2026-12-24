@@ -665,7 +665,7 @@ Design: `docs/superpowers/specs/2026-12-19-web-app-design.md`. Rows 24 and 25 wa
 | 28 | Transactions page | 27 | **Done 2026-12-24**, live, confirmed by the owner (`docs/superpowers/plans/2026-12-23-web-transactions.md`). Grid, filters in the URL, edit drawer (rename, recategorize, remember, optimistic concurrency on `updated_at`), delete, add. SQL is tested on a throwaway Postgres as the `app` role (`npm run test:db`), also in CI |
 | 29 | Web review inbox | 28 | **Done 2026-12-24**, live (`docs/superpowers/plans/2026-12-24-web-review.md`). `needs_review` cards: approve, recategorize (remember), edit in the shared drawer, delete; count in the sidebar. A failed refresh keeps the page and unsaved edits; login returns to the page you were on |
 | 30 | Dashboard | 27 | **Done 2026-12-24**, live (`docs/superpowers/plans/2026-12-24-web-dashboard.md`). Any month: headline, stat cards, categories, trend, week, changes, merchants, recent. The current month is compared with the same days of the one before. One query, arithmetic in pure functions; a test runs the bot's own `/spend` SQL to keep the totals equal. Other currencies get their own panel and are never converted |
-| 31 | Settings | 27 | Tokens, aliases, categories (retires `db/data/categories.sql`), Telegram linking (`telegram_link_codes`, bot `/start <code>`) |
+| 31 | Settings | 27 | **Done 2026-12-24**, live (`docs/superpowers/plans/2026-12-24-web-settings.md`). Tokens (create, shown once, revoke), remembered merchants, categories (replaced `db/data/categories.sql`; Food, Credit and Transfer keep their name and type) and Telegram linking (`00012_telegram_link_codes.sql`, bot `/start <code>`, `TELEGRAM_BOT_USERNAME` on the droplet) |
 
 ## 7. Evals and measurement
 

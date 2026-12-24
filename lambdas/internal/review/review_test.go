@@ -45,10 +45,20 @@ type fakeStore struct {
 	topArgs      []db.TopTransactionsParams
 	listRows     []db.ListTransactionsRow
 	listArgs     []db.ListTransactionsParams
-	fail         map[string]error
-	calls        []string
-	committed    int
-	rolledBack   int
+
+	breakdownRows []db.SpendingBreakdownRow
+	breakdownArgs []db.SpendingBreakdownParams
+	compareRows   []db.CompareSpendingRow
+	compareArgs   []db.CompareSpendingParams
+	groupRows     []db.CompareSpendingGroupsRow
+	groupArgs     []db.CompareSpendingGroupsParams
+	incomeRows    []db.IncomeTotalRow
+	incomeArgs    []db.IncomeTotalParams
+
+	fail       map[string]error
+	calls      []string
+	committed  int
+	rolledBack int
 }
 
 var (
@@ -244,6 +254,38 @@ func (s *fakeStore) ListTransactions(ctx context.Context, arg db.ListTransaction
 		return nil, err
 	}
 	return slices.Clone(s.listRows), nil
+}
+
+func (s *fakeStore) SpendingBreakdown(ctx context.Context, arg db.SpendingBreakdownParams) ([]db.SpendingBreakdownRow, error) {
+	s.breakdownArgs = append(s.breakdownArgs, arg)
+	if err := s.hit("SpendingBreakdown"); err != nil {
+		return nil, err
+	}
+	return slices.Clone(s.breakdownRows), nil
+}
+
+func (s *fakeStore) CompareSpending(ctx context.Context, arg db.CompareSpendingParams) ([]db.CompareSpendingRow, error) {
+	s.compareArgs = append(s.compareArgs, arg)
+	if err := s.hit("CompareSpending"); err != nil {
+		return nil, err
+	}
+	return slices.Clone(s.compareRows), nil
+}
+
+func (s *fakeStore) CompareSpendingGroups(ctx context.Context, arg db.CompareSpendingGroupsParams) ([]db.CompareSpendingGroupsRow, error) {
+	s.groupArgs = append(s.groupArgs, arg)
+	if err := s.hit("CompareSpendingGroups"); err != nil {
+		return nil, err
+	}
+	return slices.Clone(s.groupRows), nil
+}
+
+func (s *fakeStore) IncomeTotal(ctx context.Context, arg db.IncomeTotalParams) ([]db.IncomeTotalRow, error) {
+	s.incomeArgs = append(s.incomeArgs, arg)
+	if err := s.hit("IncomeTotal"); err != nil {
+		return nil, err
+	}
+	return slices.Clone(s.incomeRows), nil
 }
 
 func (s *fakeStore) InTx(ctx context.Context, fn func(TxQueries) error) error {

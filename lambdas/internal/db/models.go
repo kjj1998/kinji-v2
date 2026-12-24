@@ -38,6 +38,15 @@ type ApiToken struct {
 	RevokedAt  *time.Time
 }
 
+type BotTurn struct {
+	UpdateID  int64
+	UserID    uuid.UUID
+	Question  string
+	Searches  []byte
+	Reply     pgtype.Text
+	CreatedAt time.Time
+}
+
 type CaptureEvent struct {
 	ID          uuid.UUID
 	UserID      uuid.UUID

@@ -33,6 +33,186 @@ func (q *Queries) ApproveTransaction(ctx context.Context, arg ApproveTransaction
 	return result.RowsAffected(), nil
 }
 
+const compareSpending = `-- name: CompareSpending :many
+WITH sums AS (
+    SELECT t.currency,
+           COALESCE(SUM(CASE t.direction WHEN 'outflow' THEN t.amount_cents ELSE -t.amount_cents END)
+               FILTER (WHERE t.occurred_at >= $1 AND t.occurred_at < $2), 0)::bigint AS later_cents,
+           COALESCE(SUM(CASE t.direction WHEN 'outflow' THEN t.amount_cents ELSE -t.amount_cents END)
+               FILTER (WHERE t.occurred_at >= $3 AND t.occurred_at < $4), 0)::bigint AS earlier_cents,
+           count(*) FILTER (WHERE t.occurred_at >= $1 AND t.occurred_at < $2) AS later_count,
+           count(*) FILTER (WHERE t.occurred_at >= $3 AND t.occurred_at < $4) AS earlier_count
+    FROM transactions t
+    JOIN categories c ON c.name = t.category AND c.type = 'expense'
+    WHERE t.user_id = $5
+        AND ((t.occurred_at >= $1 AND t.occurred_at < $2)
+            OR (t.occurred_at >= $3 AND t.occurred_at < $4))
+        AND ($6::text IS NULL OR t.category = $6)
+        AND ($7::text IS NULL OR t.merchant ILIKE '%' || $7 || '%' ESCAPE '\')
+    GROUP BY t.currency
+)
+SELECT currency,
+       later_cents,
+       earlier_cents,
+       (later_cents - earlier_cents)::bigint AS diff_cents,
+       (earlier_cents > 0)::bool AS has_percent,
+       (CASE WHEN earlier_cents > 0
+             THEN round(100.0 * (later_cents - earlier_cents) / earlier_cents)
+             ELSE 0 END)::bigint AS percent,
+       later_count,
+       earlier_count
+FROM sums
+ORDER BY currency
+`
+
+type CompareSpendingParams struct {
+	StartAt        time.Time
+	EndAt          time.Time
+	EarlierStartAt time.Time
+	EarlierEndAt   time.Time
+	UserID         uuid.UUID
+	Category       pgtype.Text
+	Merchant       pgtype.Text
+}
+
+type CompareSpendingRow struct {
+	Currency     string
+	LaterCents   int64
+	EarlierCents int64
+	DiffCents    int64
+	HasPercent   bool
+	Percent      int64
+	LaterCount   int64
+	EarlierCount int64
+}
+
+// CompareSpending is spending in two periods, per currency, with the change from the earlier to the
+// later one. has_percent is false when there is nothing to take a percentage of.
+func (q *Queries) CompareSpending(ctx context.Context, arg CompareSpendingParams) ([]CompareSpendingRow, error) {
+	rows, err := q.db.Query(ctx, compareSpending,
+		arg.StartAt,
+		arg.EndAt,
+		arg.EarlierStartAt,
+		arg.EarlierEndAt,
+		arg.UserID,
+		arg.Category,
+		arg.Merchant,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CompareSpendingRow
+	for rows.Next() {
+		var i CompareSpendingRow
+		if err := rows.Scan(
+			&i.Currency,
+			&i.LaterCents,
+			&i.EarlierCents,
+			&i.DiffCents,
+			&i.HasPercent,
+			&i.Percent,
+			&i.LaterCount,
+			&i.EarlierCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const compareSpendingGroups = `-- name: CompareSpendingGroups :many
+WITH sums AS (
+    SELECT COALESCE(CASE WHEN $1::text = 'category' THEN t.category ELSE t.merchant END, '')::text AS group_name,
+           t.currency,
+           COALESCE(SUM(CASE t.direction WHEN 'outflow' THEN t.amount_cents ELSE -t.amount_cents END)
+               FILTER (WHERE t.occurred_at >= $2 AND t.occurred_at < $3), 0)::bigint AS later_cents,
+           COALESCE(SUM(CASE t.direction WHEN 'outflow' THEN t.amount_cents ELSE -t.amount_cents END)
+               FILTER (WHERE t.occurred_at >= $4 AND t.occurred_at < $5), 0)::bigint AS earlier_cents
+    FROM transactions t
+    JOIN categories c ON c.name = t.category AND c.type = 'expense'
+    WHERE t.user_id = $6
+        AND ((t.occurred_at >= $2 AND t.occurred_at < $3)
+            OR (t.occurred_at >= $4 AND t.occurred_at < $5))
+        AND ($7::text IS NULL OR t.category = $7)
+        AND ($8::text IS NULL OR t.merchant ILIKE '%' || $8 || '%' ESCAPE '\')
+    GROUP BY 1, t.currency
+), ranked AS (
+    SELECT group_name, currency, later_cents, earlier_cents,
+           row_number() OVER (PARTITION BY currency ORDER BY abs(later_cents - earlier_cents) DESC, group_name) AS place
+    FROM sums
+    WHERE later_cents <> earlier_cents
+)
+SELECT group_name,
+       currency,
+       later_cents,
+       earlier_cents,
+       (later_cents - earlier_cents)::bigint AS diff_cents
+FROM ranked
+WHERE place <= 5
+ORDER BY currency, place
+`
+
+type CompareSpendingGroupsParams struct {
+	GroupBy        string
+	StartAt        time.Time
+	EndAt          time.Time
+	EarlierStartAt time.Time
+	EarlierEndAt   time.Time
+	UserID         uuid.UUID
+	Category       pgtype.Text
+	Merchant       pgtype.Text
+}
+
+type CompareSpendingGroupsRow struct {
+	GroupName    string
+	Currency     string
+	LaterCents   int64
+	EarlierCents int64
+	DiffCents    int64
+}
+
+// CompareSpendingGroups is the categories or merchants whose spending changed most between two
+// periods: at most 5 per currency, biggest change first, unchanged ones left out.
+func (q *Queries) CompareSpendingGroups(ctx context.Context, arg CompareSpendingGroupsParams) ([]CompareSpendingGroupsRow, error) {
+	rows, err := q.db.Query(ctx, compareSpendingGroups,
+		arg.GroupBy,
+		arg.StartAt,
+		arg.EndAt,
+		arg.EarlierStartAt,
+		arg.EarlierEndAt,
+		arg.UserID,
+		arg.Category,
+		arg.Merchant,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CompareSpendingGroupsRow
+	for rows.Next() {
+		var i CompareSpendingGroupsRow
+		if err := rows.Scan(
+			&i.GroupName,
+			&i.Currency,
+			&i.LaterCents,
+			&i.EarlierCents,
+			&i.DiffCents,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const correctCategory = `-- name: CorrectCategory :execrows
 UPDATE transactions
 SET category    = $1::text,
@@ -125,6 +305,64 @@ func (q *Queries) GetTransactionForReview(ctx context.Context, arg GetTransactio
 		&i.ReviewedAt,
 	)
 	return i, err
+}
+
+const incomeTotal = `-- name: IncomeTotal :many
+SELECT c.name AS category,
+       c.type,
+       t.currency,
+       SUM(CASE t.direction WHEN 'inflow' THEN t.amount_cents
+                            ELSE -t.amount_cents END)::bigint AS total_cents,
+       count(*) AS txn_count
+FROM transactions t
+JOIN categories c ON c.name = t.category AND c.type IN ('income', 'credit')
+WHERE t.user_id = $1
+    AND t.occurred_at >= $2
+    AND t.occurred_at <  $3
+GROUP BY c.name, c.type, t.currency
+ORDER BY c.type DESC, t.currency, total_cents DESC, c.name
+`
+
+type IncomeTotalParams struct {
+	UserID  uuid.UUID
+	StartAt time.Time
+	EndAt   time.Time
+}
+
+type IncomeTotalRow struct {
+	Category   string
+	Type       string
+	Currency   string
+	TotalCents int64
+	TxnCount   int64
+}
+
+// IncomeTotal is money coming in, per category: type income is earned, type credit is cashback,
+// interest and rebates. Transfers never count.
+func (q *Queries) IncomeTotal(ctx context.Context, arg IncomeTotalParams) ([]IncomeTotalRow, error) {
+	rows, err := q.db.Query(ctx, incomeTotal, arg.UserID, arg.StartAt, arg.EndAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncomeTotalRow
+	for rows.Next() {
+		var i IncomeTotalRow
+		if err := rows.Scan(
+			&i.Category,
+			&i.Type,
+			&i.Currency,
+			&i.TotalCents,
+			&i.TxnCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listCategoryNames = `-- name: ListCategoryNames :many
@@ -343,6 +581,78 @@ func (q *Queries) RememberMerchant(ctx context.Context, arg RememberMerchantPara
 		arg.Category,
 	)
 	return err
+}
+
+const spendingBreakdown = `-- name: SpendingBreakdown :many
+SELECT COALESCE(CASE WHEN $1::text = 'category' THEN t.category ELSE t.merchant END, '')::text AS group_name,
+       t.currency,
+       SUM(CASE t.direction WHEN 'outflow' THEN t.amount_cents
+                            ELSE -t.amount_cents END)::bigint AS total_cents,
+       count(*) AS txn_count,
+       count(*) OVER () AS group_count
+FROM transactions t
+JOIN categories c ON c.name = t.category AND c.type = 'expense'
+WHERE t.user_id = $2
+    AND t.occurred_at >= $3
+    AND t.occurred_at <  $4
+    AND ($5::text IS NULL OR t.category = $5)
+    AND ($6::text IS NULL OR t.merchant ILIKE '%' || $6 || '%' ESCAPE '\')
+GROUP BY 1, t.currency
+ORDER BY t.currency, total_cents DESC, group_name
+LIMIT 20
+`
+
+type SpendingBreakdownParams struct {
+	GroupBy  string
+	UserID   uuid.UUID
+	StartAt  time.Time
+	EndAt    time.Time
+	Category pgtype.Text
+	Merchant pgtype.Text
+}
+
+type SpendingBreakdownRow struct {
+	GroupName  string
+	Currency   string
+	TotalCents int64
+	TxnCount   int64
+	GroupCount int64
+}
+
+// SpendingBreakdown is spending per category or per merchant, under SpendingTotal's rules. An
+// empty group_name is payments without a merchant. group_count is how many groups there are in
+// all, since only the first 20 are returned.
+func (q *Queries) SpendingBreakdown(ctx context.Context, arg SpendingBreakdownParams) ([]SpendingBreakdownRow, error) {
+	rows, err := q.db.Query(ctx, spendingBreakdown,
+		arg.GroupBy,
+		arg.UserID,
+		arg.StartAt,
+		arg.EndAt,
+		arg.Category,
+		arg.Merchant,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SpendingBreakdownRow
+	for rows.Next() {
+		var i SpendingBreakdownRow
+		if err := rows.Scan(
+			&i.GroupName,
+			&i.Currency,
+			&i.TotalCents,
+			&i.TxnCount,
+			&i.GroupCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const spendingByCategory = `-- name: SpendingByCategory :many
