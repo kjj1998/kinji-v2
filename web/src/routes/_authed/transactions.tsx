@@ -8,14 +8,19 @@ import {
 	TextInput,
 	Title,
 } from "@mantine/core";
-import { useDebouncedCallback } from "@mantine/hooks";
+import { useDebouncedCallback, useDisclosure } from "@mantine/hooks";
 import {
 	ClientOnly,
 	createFileRoute,
+	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { LoadError } from "../../components/LoadError";
+import {
+	type DrawerMode,
+	TransactionDrawer,
+} from "../../components/TransactionDrawer";
 import { monthLabel } from "../../lib/sgt";
 import {
 	hasFilters,
@@ -43,10 +48,19 @@ function TransactionsPage() {
 	const { month, months, categories, rows } = Route.useLoaderData();
 	const search = Route.useSearch();
 	const navigate = Route.useNavigate();
+	const router = useRouter();
 	const loading = useRouterState({ select: (s) => s.isLoading });
 	const merchant = useMerchantFilter(search.merchant ?? "", (value) =>
 		setFilter({ merchant: value || undefined }, true),
 	);
+
+	const [mode, setMode] = useState<DrawerMode>({ kind: "add" });
+	const [opened, drawer] = useDisclosure(false);
+
+	function open(next: DrawerMode) {
+		setMode(next);
+		drawer.open();
+	}
 
 	// Typing replaces the history entry, so Back doesn't step through half-typed names.
 	function setFilter(change: TransactionsSearch, replace = false) {
@@ -63,9 +77,12 @@ function TransactionsPage() {
 
 	return (
 		<Stack gap="lg">
-			<Title order={1} size="h2">
-				Transactions
-			</Title>
+			<Group justify="space-between">
+				<Title order={1} size="h2">
+					Transactions
+				</Title>
+				<Button onClick={() => open({ kind: "add" })}>Add transaction</Button>
+			</Group>
 
 			<Group gap="sm" align="flex-end">
 				<Select
@@ -104,7 +121,10 @@ function TransactionsPage() {
 				>
 					<ClientOnly fallback={<GridPlaceholder />}>
 						<Suspense fallback={<GridPlaceholder />}>
-							<TransactionsGrid rows={rows} onOpen={() => {}} />
+							<TransactionsGrid
+								rows={rows}
+								onOpen={(row) => open({ kind: "edit", row })}
+							/>
 						</Suspense>
 					</ClientOnly>
 				</div>
@@ -122,6 +142,14 @@ function TransactionsPage() {
 					)}
 				</Paper>
 			)}
+
+			<TransactionDrawer
+				opened={opened}
+				mode={mode}
+				categories={categories}
+				onClose={drawer.close}
+				onDone={() => router.invalidate()}
+			/>
 		</Stack>
 	);
 }

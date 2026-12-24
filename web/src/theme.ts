@@ -2,7 +2,9 @@ import {
 	Button,
 	type CSSVariablesResolver,
 	createTheme,
+	Drawer,
 	type MantineColorsTuple,
+	Modal,
 } from "@mantine/core";
 
 // Kintarō's bib (spec: Look and feel). Indigo ground, gold for the brand and primary actions,
@@ -81,6 +83,8 @@ const tokiwa: MantineColorsTuple = [
 
 const sans = "'Schibsted Grotesk', system-ui, sans-serif";
 
+const panel = { backgroundColor: tokens.panel };
+
 export const theme = createTheme({
 	colors: { kin, tetsukon, beni, tokiwa },
 	primaryColor: "kin",
@@ -93,6 +97,9 @@ export const theme = createTheme({
 	// The navbar collapses below 960 px (spec); md is the breakpoint the shell uses.
 	breakpoints: { md: "60em" },
 	components: {
+		// Panels, not page: Mantine would give them the mist body colour.
+		Drawer: Drawer.extend({ styles: { content: panel, header: panel } }),
+		Modal: Modal.extend({ styles: { content: panel, header: panel } }),
 		// Gold buttons carry indigo text: gold on white, or white on gold, fails contrast.
 		Button: Button.extend({
 			vars: (_theme, props) =>
