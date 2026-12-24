@@ -42,7 +42,7 @@ func LastMonth(now time.Time) Period {
 }
 
 // PeriodFromDates is the SGT dates start to end, both included, e.g. ("2026-11-01",
-// "2026-11-30") is [31 Oct 16:00 UTC, 30 Nov 16:00 UTC). For the bot's query spec (row 23).
+// "2026-11-30") is [31 Oct 16:00 UTC, 30 Nov 16:00 UTC). For the assistant's searches.
 // Errors never include the input strings: they came from the LLM.
 func PeriodFromDates(start, end string) (Period, error) {
 	startDate, err := time.ParseInLocation("2006-01-02", start, sgt)

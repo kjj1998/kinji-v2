@@ -15,7 +15,8 @@ why, what was rejected, and what is still open. Update it when a decision change
   - `ingest`: Function URL that the iPhone Shortcut calls. Stores raw events.
   - `enrich`: SQS consumer. Parses and categorizes events with an LLM, writes transactions.
   - `sweeper`: EventBridge Scheduler job. Re-queues events stuck in `pending`.
-  - `bot`: Function URL that Telegram calls (webhook). The review bot: `/review`, buttons, `/spend`.
+  - `bot`: Function URL that Telegram calls (webhook). The review bot: `/review`, buttons, `/spend`,
+    and typed questions answered by a read-only LLM assistant (`internal/assistant`).
     Also consumes the review-alerts queue: enrich sends one alert per `needs_review` transaction,
     and the bot sends its card.
 - **Queues:** SQS standard queues, each with a dead-letter queue: `enrich` (capture events) and

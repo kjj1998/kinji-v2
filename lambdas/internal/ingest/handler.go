@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/otp"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/token"
 )
 
@@ -83,7 +84,7 @@ func (h *Handler) Handle(ctx context.Context, req events.LambdaFunctionURLReques
 		return respond(http.StatusBadRequest, errBody("invalid source")), nil
 	}
 
-	if looksLikeOTP(body) {
+	if otp.Looks(body) {
 		h.Log.InfoContext(ctx, "dropped otp-like payload", "source", env.Source)
 		return respond(http.StatusAccepted, map[string]string{"status": "dropped"}), nil
 	}

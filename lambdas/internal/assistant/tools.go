@@ -301,7 +301,7 @@ func searchTools(categories []string) []llm.Tool {
 	return []llm.Tool{
 		{Name: toolTotal, Description: "How much was spent, and in how many transactions. Refunds and money paid back by friends are taken off.",
 			Parameters: object(filters(map[string]any{}), "start_date", "end_date")},
-		{Name: toolList, Description: "The transactions themselves. newest lists everything that spending_total counts, latest first. highest and lowest list the biggest or smallest payments: 1 unless you set limit, and never more than 5.",
+		{Name: toolList, Description: "The transactions themselves. newest lists everything that spending_total counts, latest first. highest and lowest list the biggest or smallest payments: 1 in each currency unless you set limit, and never more than 5.",
 			Parameters: object(filters(map[string]any{
 				"order": choice([]string{orderNewest, orderHighest, orderLowest}, "newest unless the user asks for the biggest or smallest."),
 				"limit": field("integer", "How many. Set it if the user gave a number, e.g. 5 for \"my last 5\", and use 5 for several biggest or smallest with no number (\"my biggest expenses\"). Leave out otherwise."),

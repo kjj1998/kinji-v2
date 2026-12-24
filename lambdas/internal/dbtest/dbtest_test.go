@@ -411,3 +411,36 @@ func TestIncome(t *testing.T) {
 		{Category: "Credit", Type: "credit", Currency: "SGD", TotalCents: 250, TxnCount: 1},
 	})
 }
+
+// Cents of different currencies can't be compared, so each currency has its own top payments.
+func TestTopPerCurrency(t *testing.T) {
+	e := newEnv(t)
+	e.seed(
+		txn{merchant: "Laptop", cents: 90000},
+		txn{merchant: "Snack", cents: 100},
+		txn{merchant: "Coffee", currency: "IDR", cents: 5000000},
+		txn{merchant: "Sweets", currency: "IDR", cents: 200000},
+		txn{merchant: "Refund", cents: -95000},
+		txn{user: e.other, merchant: "Car", cents: 9000000},
+	)
+	for _, tc := range []struct {
+		highest bool
+		limit   int32
+		want    []string
+	}{
+		{true, 1, []string{"Coffee", "Laptop"}},
+		{false, 1, []string{"Sweets", "Snack"}},
+		{true, 5, []string{"Coffee", "Sweets", "Laptop", "Snack"}},
+	} {
+		rows, err := e.q.TopTransactions(t.Context(), db.TopTransactionsParams{
+			UserID: e.me, StartAt: decStart, EndAt: decEnd, Highest: tc.highest, RowLimit: tc.limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range rows {
+			got = append(got, r.Merchant.String)
+		}
+		equal(t, got, tc.want)
+	}
+}

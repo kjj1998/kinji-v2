@@ -20,7 +20,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
-	"github.com/kjj1998/kinji-v2/lambdas/internal/llm/fake"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/telegram"
 )
@@ -61,14 +60,6 @@ type fakeService struct {
 	categoryFs []*string
 	directions []string
 	changes    []categoryChange
-
-	totals      []db.SpendingTotalRow
-	topRows     []db.TopTransactionsRow
-	expenseCats []db.ListExpenseCategoriesRow
-	filters     []review.Filter // every Filter passed to Total or Top
-	highests    []bool
-	limits      []int
-	listRows    []db.ListTransactionsRow
 }
 
 func (f *fakeService) called(method string) error {
@@ -148,40 +139,6 @@ func (f *fakeService) GetSpendingForPeriod(_ context.Context, userID uuid.UUID, 
 	return f.report, nil
 }
 
-func (f *fakeService) Total(_ context.Context, userID uuid.UUID, filter review.Filter) ([]db.SpendingTotalRow, error) {
-	if err := f.called("Total"); err != nil {
-		return nil, err
-	}
-	f.filters = append(f.filters, filter)
-	return f.totals, nil
-}
-
-func (f *fakeService) Top(_ context.Context, userID uuid.UUID, filter review.Filter, highest bool, limit int) ([]db.TopTransactionsRow, error) {
-	if err := f.called("Top"); err != nil {
-		return nil, err
-	}
-	f.filters = append(f.filters, filter)
-	f.highests = append(f.highests, highest)
-	f.limits = append(f.limits, limit)
-	return f.topRows, nil
-}
-
-func (f *fakeService) List(_ context.Context, userID uuid.UUID, filter review.Filter, limit int) ([]db.ListTransactionsRow, error) {
-	if err := f.called("List"); err != nil {
-		return nil, err
-	}
-	f.filters = append(f.filters, filter)
-	f.limits = append(f.limits, limit)
-	return f.listRows, nil
-}
-
-func (f *fakeService) ExpenseCategories(_ context.Context) ([]db.ListExpenseCategoriesRow, error) {
-	if err := f.called("ExpenseCategories"); err != nil {
-		return nil, err
-	}
-	return f.expenseCats, nil
-}
-
 type sentMessage struct {
 	ChatID int64
 	Text   string
@@ -211,9 +168,29 @@ type fakeSender struct {
 	// added to sent.
 	sendErrs  map[int]error
 	sendCalls int
+
+	typing      []int64 // chats shown "typing…"
+	typingErr   error
+	typingHangs bool                      // until its context ends
+	onSend      func(ctx context.Context) // called by SendMessage; may be nil
 }
 
-func (f *fakeSender) SendMessage(_ context.Context, chatID int64, text string, markup *telegram.InlineKeyboardMarkup) (int64, error) {
+func (f *fakeSender) SendChatAction(ctx context.Context, chatID int64, action string) error {
+	if action != "typing" {
+		return fmt.Errorf("unexpected action %q", action)
+	}
+	f.typing = append(f.typing, chatID)
+	if f.typingHangs {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return f.typingErr
+}
+
+func (f *fakeSender) SendMessage(ctx context.Context, chatID int64, text string, markup *telegram.InlineKeyboardMarkup) (int64, error) {
+	if f.onSend != nil {
+		f.onSend(ctx)
+	}
 	f.sendCalls++
 	if err := f.sendErrs[f.sendCalls]; err != nil {
 		return 0, err
@@ -276,12 +253,13 @@ var (
 // --- helpers ---
 
 type testEnv struct {
-	h      *Handler
-	svc    *fakeService
-	sender *fakeSender
-	links  *fakeLinks
-	parser *fake.QueryParser
-	logs   *bytes.Buffer
+	h         *Handler
+	svc       *fakeService
+	sender    *fakeSender
+	links     *fakeLinks
+	assistant *fakeAssistant
+	turns     *fakeTurns
+	logs      *bytes.Buffer
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -291,19 +269,21 @@ func newTestEnv(t *testing.T) *testEnv {
 			rows: map[uuid.UUID]db.GetTransactionForReviewRow{},
 			errs: map[string]error{},
 		},
-		sender: &fakeSender{},
-		links:  &fakeLinks{ids: map[int64]uuid.UUID{testTelegramID: testUserID}},
-		parser: &fake.QueryParser{},
-		logs:   &bytes.Buffer{},
+		sender:    &fakeSender{},
+		links:     &fakeLinks{ids: map[int64]uuid.UUID{testTelegramID: testUserID}},
+		assistant: &fakeAssistant{},
+		turns:     &fakeTurns{},
+		logs:      &bytes.Buffer{},
 	}
 	e.h = &Handler{
-		Service: e.svc,
-		Sender:  e.sender,
-		Links:   e.links,
-		Parser:  e.parser,
-		Secret:  testSecret,
-		Now:     func() time.Time { return testNow },
-		Log:     slog.New(slog.NewTextHandler(e.logs, nil)),
+		Service:   e.svc,
+		Sender:    e.sender,
+		Links:     e.links,
+		Assistant: e.assistant,
+		Turns:     e.turns,
+		Secret:    testSecret,
+		Now:       func() time.Time { return testNow },
+		Log:       slog.New(slog.NewTextHandler(e.logs, nil)),
 	}
 	return e
 }

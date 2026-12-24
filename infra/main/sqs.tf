@@ -46,8 +46,8 @@ resource "aws_sqs_queue" "review_alerts" {
   name = "kinji-v2-review-alerts"
   # An old alert is worth less than /review, where the transaction still shows.
   message_retention_seconds = 86400 # 1 day
-  # AWS asks for at least 6x the consumer's timeout (the bot's is 10 s).
-  visibility_timeout_seconds = 60
+  # AWS asks for at least 6x the consumer's timeout (the bot's is 60 s).
+  visibility_timeout_seconds = 360
   receive_wait_time_seconds  = 20
   sqs_managed_sse_enabled    = true
 

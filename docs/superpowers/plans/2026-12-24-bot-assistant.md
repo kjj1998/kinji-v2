@@ -47,6 +47,14 @@
 - **Case 26 also accepts this month's total:** "I can't see your budget, but you've spent $658.40" is more useful than a refusal.
 - **The eval prints every sentence,** since the score covers searches only.
 
+## Changed after the final review
+
+- **"Biggest" and "smallest" are picked per currency,** because cents of different currencies can't be compared.
+- **At the limit, figures already found are shown** instead of "Something went wrong".
+- **"Something went wrong" isn't sent when Telegram never confirmed the answer,** since the answer may have arrived.
+- **More one-time codes are recognised** ("123 456", "activation code"), in ingest too.
+- **The eval is stricter:** follow-ups fail if they rerun old searches, "last 5" must cover 12 months, and a dropped sentence fails when nothing else is shown.
+
 ## Review Focus
 
 1. **Telegram sends the same question twice while the first is still running:** one answer. Pinned in Task 5.

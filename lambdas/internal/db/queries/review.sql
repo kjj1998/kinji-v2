@@ -79,17 +79,27 @@ WHERE t.user_id = sqlc.arg(user_id)
 GROUP BY t.currency
 ORDER BY t.currency;
 
+-- TopTransactions is the highest or lowest payments, at most row_limit in each currency: cents of
+-- different currencies can't be compared.
 -- name: TopTransactions :many
-SELECT t.id, t.occurred_at, t.merchant, t.amount_cents, t.currency, t.category
-FROM transactions t
-JOIN categories c ON c.name = t.category AND c.type = 'expense'
-WHERE t.user_id = sqlc.arg(user_id)
-    AND t.occurred_at >= sqlc.arg(start_at)
-    AND t.occurred_at <  sqlc.arg(end_at)
-    AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
-    AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
-    AND t.direction = 'outflow'
-ORDER BY CASE WHEN sqlc.arg(highest)::bool THEN -t.amount_cents ELSE t.amount_cents END, t.occurred_at, t.id LIMIT sqlc.arg(row_limit);
+SELECT id, occurred_at, merchant, amount_cents, currency, category
+FROM (
+    SELECT t.id, t.occurred_at, t.merchant, t.amount_cents, t.currency, t.category,
+        row_number() OVER (
+            PARTITION BY t.currency
+            ORDER BY CASE WHEN sqlc.arg(highest)::bool THEN -t.amount_cents ELSE t.amount_cents END, t.occurred_at, t.id
+        ) AS place
+    FROM transactions t
+    JOIN categories c ON c.name = t.category AND c.type = 'expense'
+    WHERE t.user_id = sqlc.arg(user_id)
+        AND t.occurred_at >= sqlc.arg(start_at)
+        AND t.occurred_at <  sqlc.arg(end_at)
+        AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
+        AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
+        AND t.direction = 'outflow'
+) ranked
+WHERE place <= sqlc.arg(row_limit)::int
+ORDER BY currency, place;
 
 -- name: ListTransactions :many
 SELECT t.id, t.occurred_at, t.merchant, t.amount_cents, t.currency, t.direction, t.category

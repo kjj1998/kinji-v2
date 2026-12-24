@@ -1,4 +1,4 @@
-// Package fake provides an llm.Extractor, an llm.QueryParser and an llm.Chatter for tests: each
+// Package fake provides an llm.Extractor and an llm.Chatter for tests: each
 // returns canned results and records what it was asked, so logic can be tested without calling
 // a provider.
 package fake
@@ -29,29 +29,6 @@ var _ llm.Extractor = (*Extractor)(nil)
 
 // Extract records in and returns the canned Result and Err.
 func (f *Extractor) Extract(ctx context.Context, in llm.Input) (llm.Extraction, error) {
-	f.Inputs = append(f.Inputs, in)
-
-	return f.Result, f.Err
-}
-
-// QueryParser returns Result and Err from every ParseQuery call, and records each input.
-// Not safe for concurrent use, like Extractor.
-type QueryParser struct {
-	// Result is what every call returns.
-	Result llm.QuerySpec
-
-	// Err is returned alongside Result. Set it to test the bot's failure path.
-	Err error
-
-	// Inputs is every QueryInput passed in, in call order, so a test can check what the bot
-	// sent: the text, today's date, the categories.
-	Inputs []llm.QueryInput
-}
-
-var _ llm.QueryParser = (*QueryParser)(nil)
-
-// ParseQuery records in and returns the canned Result and Err.
-func (f *QueryParser) ParseQuery(ctx context.Context, in llm.QueryInput) (llm.QuerySpec, error) {
 	f.Inputs = append(f.Inputs, in)
 
 	return f.Result, f.Err

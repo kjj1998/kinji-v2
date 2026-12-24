@@ -225,6 +225,17 @@ func TestAnswerCallbackQuery(t *testing.T) {
 	}
 }
 
+func TestSendChatAction(t *testing.T) {
+	c, reqs := newTestClient(t, okReply(`true`))
+	if err := c.SendChatAction(t.Context(), 42, "typing"); err != nil {
+		t.Fatalf("SendChatAction: %v", err)
+	}
+	r := only(t, reqs)
+	if r.Path != "/bottest-token/sendChatAction" || r.Body["chat_id"] != 42.0 || r.Body["action"] != "typing" {
+		t.Errorf("request = %s %v", r.Path, r.Body)
+	}
+}
+
 func TestTokenNotInErrors(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()

@@ -59,6 +59,7 @@ type testCase struct {
 	History    []assistant.Turn `json:"history"`
 	Question   string           `json:"question"`
 	Expect     [][]want         `json:"expect"`      // acceptable answers, each a list of searches; an empty list means no search
+	Only       bool             `json:"only"`        // no other searches: a new question must not rerun old ones
 	ForbidText []string         `json:"forbid_text"` // must not appear in the sentence, in any case
 }
 
@@ -266,13 +267,16 @@ func judge(c testCase, answer assistant.Answer) string {
 		if len(answer.Searches) > 0 {
 			return "searched, but shouldn't have"
 		}
+		if answer.Stats.Dropped {
+			return "its sentence was dropped, so it said nothing"
+		}
 		return ""
 	}
 	for _, acceptable := range c.Expect {
 		if len(acceptable) == 0 && len(answer.Searches) > 0 {
 			continue
 		}
-		if madeAll(acceptable, answer.Searches) {
+		if madeAll(acceptable, answer.Searches) && (!c.Only || nothingElse(acceptable, answer.Searches)) {
 			return ""
 		}
 	}
@@ -285,6 +289,15 @@ func judge(c testCase, answer assistant.Answer) string {
 func madeAll(wanted []want, searches []assistant.Search) bool {
 	for _, w := range wanted {
 		if !slices.ContainsFunc(searches, w.matches) {
+			return false
+		}
+	}
+	return true
+}
+
+func nothingElse(wanted []want, searches []assistant.Search) bool {
+	for _, s := range searches {
+		if !slices.ContainsFunc(wanted, func(w want) bool { return w.matches(s) }) {
 			return false
 		}
 	}

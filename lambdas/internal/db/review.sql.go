@@ -774,25 +774,33 @@ func (q *Queries) SpendingTotal(ctx context.Context, arg SpendingTotalParams) ([
 }
 
 const topTransactions = `-- name: TopTransactions :many
-SELECT t.id, t.occurred_at, t.merchant, t.amount_cents, t.currency, t.category
-FROM transactions t
-JOIN categories c ON c.name = t.category AND c.type = 'expense'
-WHERE t.user_id = $1
-    AND t.occurred_at >= $2
-    AND t.occurred_at <  $3
-    AND ($4::text IS NULL OR t.category = $4)
-    AND ($5::text IS NULL OR t.merchant ILIKE '%' || $5 || '%' ESCAPE '\')
-    AND t.direction = 'outflow'
-ORDER BY CASE WHEN $6::bool THEN -t.amount_cents ELSE t.amount_cents END, t.occurred_at, t.id LIMIT $7
+SELECT id, occurred_at, merchant, amount_cents, currency, category
+FROM (
+    SELECT t.id, t.occurred_at, t.merchant, t.amount_cents, t.currency, t.category,
+        row_number() OVER (
+            PARTITION BY t.currency
+            ORDER BY CASE WHEN $1::bool THEN -t.amount_cents ELSE t.amount_cents END, t.occurred_at, t.id
+        ) AS place
+    FROM transactions t
+    JOIN categories c ON c.name = t.category AND c.type = 'expense'
+    WHERE t.user_id = $2
+        AND t.occurred_at >= $3
+        AND t.occurred_at <  $4
+        AND ($5::text IS NULL OR t.category = $5)
+        AND ($6::text IS NULL OR t.merchant ILIKE '%' || $6 || '%' ESCAPE '\')
+        AND t.direction = 'outflow'
+) ranked
+WHERE place <= $7::int
+ORDER BY currency, place
 `
 
 type TopTransactionsParams struct {
+	Highest  bool
 	UserID   uuid.UUID
 	StartAt  time.Time
 	EndAt    time.Time
 	Category pgtype.Text
 	Merchant pgtype.Text
-	Highest  bool
 	RowLimit int32
 }
 
@@ -805,14 +813,16 @@ type TopTransactionsRow struct {
 	Category    pgtype.Text
 }
 
+// TopTransactions is the highest or lowest payments, at most row_limit in each currency: cents of
+// different currencies can't be compared.
 func (q *Queries) TopTransactions(ctx context.Context, arg TopTransactionsParams) ([]TopTransactionsRow, error) {
 	rows, err := q.db.Query(ctx, topTransactions,
+		arg.Highest,
 		arg.UserID,
 		arg.StartAt,
 		arg.EndAt,
 		arg.Category,
 		arg.Merchant,
-		arg.Highest,
 		arg.RowLimit,
 	)
 	if err != nil {

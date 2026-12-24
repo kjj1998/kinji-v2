@@ -13,11 +13,11 @@ import (
 // maxTopRows caps how many transactions a "highest/lowest" question returns.
 const maxTopRows = 5
 
-// MaxListRows caps how many transactions a "list" question fetches (row 23b). The bot uses
+// MaxListRows caps how many transactions a list of transactions fetches. The bot uses
 // it when no number was asked for, then shows as many as fit in one message.
 const MaxListRows = 100
 
-// Filter is a typed question's filters (row 23), already validated by the bot. Category and
+// Filter is a typed question's filters, already checked by internal/assistant. Category and
 // Merchant are optional (nil means no filter). Merchant is the text the user typed, matched
 // case-insensitively as "contains" against transactions.merchant.
 type Filter struct {
@@ -68,8 +68,8 @@ func (s *Service) Top(ctx context.Context, userID uuid.UUID, f Filter, highest b
 	return topTxnRows, nil
 }
 
-// ExpenseCategories is every expense category with its description, for the question
-// parser's prompt and its category list.
+// ExpenseCategories is every expense category with its description, for the
+// assistant's instructions and its tools' category list.
 func (s *Service) ExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error) {
 	expenseCategoriesRow, err := s.Store.ListExpenseCategories(ctx)
 	if err != nil {

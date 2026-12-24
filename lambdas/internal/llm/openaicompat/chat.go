@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/kjj1998/kinji-v2/lambdas/internal/llm"
 	"github.com/openai/openai-go/v3"
@@ -57,24 +58,21 @@ func (c *Client) Chat(ctx context.Context, req llm.ChatRequest) (llm.ChatReply, 
 			ID: call.ID, Name: call.Function.Name, Arguments: call.Function.Arguments,
 		})
 	}
-	if reply.Text == "" && len(reply.ToolCalls) == 0 {
-		return llm.ChatReply{}, errors.New("openaicompat: empty reply")
-	}
-
 	return reply, nil
 }
 
 // assistantMessage is one of the model's own earlier turns. Text is left out when there is none,
-// and arguments that aren't valid JSON become "{}": a provider may reject the whole request over
+// and arguments that aren't a JSON object become "{}": a provider may reject the whole request over
 // either, and the model is told about its mistake in the tool message.
 func assistantMessage(m llm.Message) openai.ChatCompletionMessageParamUnion {
 	var out openai.ChatCompletionAssistantMessageParam
-	if m.Text != "" {
+	if strings.TrimSpace(m.Text) != "" {
 		out.Content.OfString = openai.String(m.Text)
 	}
 	for _, call := range m.ToolCalls {
 		arguments := call.Arguments
-		if !json.Valid([]byte(arguments)) {
+		var object map[string]any
+		if json.Unmarshal([]byte(arguments), &object) != nil || object == nil {
 			arguments = "{}"
 		}
 		out.ToolCalls = append(out.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{

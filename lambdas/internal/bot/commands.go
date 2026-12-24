@@ -15,7 +15,8 @@ import (
 const helpText = "<b>Kinji</b>\n" +
 	"/review: transactions waiting for review\n" +
 	"/spend: spending this month\n" +
-	"/spend last-month: spending last month"
+	"/spend last-month: spending last month\n" +
+	"Or just ask, e.g. did I spend more on food than last month?"
 
 // failedText is sent when a command fails, so the user isn't left waiting.
 const failedText = "Something went wrong. Try again in a bit."
@@ -42,7 +43,7 @@ func parseCommand(text string) (string, []string) {
 }
 
 // handleMessage answers a typed message from a linked user in a private chat.
-func (h *Handler) handleMessage(ctx context.Context, userID uuid.UUID, msg *telegram.Message) error {
+func (h *Handler) handleMessage(ctx context.Context, userID uuid.UUID, updateID int64, msg *telegram.Message) error {
 	command, args := parseCommand(msg.Text)
 	var err error
 
@@ -52,13 +53,13 @@ func (h *Handler) handleMessage(ctx context.Context, userID uuid.UUID, msg *tele
 	case "/spend":
 		err = h.cmdSpend(ctx, userID, msg.Chat.ID, args)
 	default:
-		// A typed question (row 23). Empty text (a photo, a sticker) and unknown
+		// A typed question. Empty text (a photo, a sticker) and unknown
 		// /commands get the help text.
 		text := strings.TrimSpace(msg.Text)
 		if text == "" || strings.HasPrefix(text, "/") {
 			return h.send(ctx, msg.Chat.ID, helpText, nil)
 		}
-		err = h.answerQuestion(ctx, userID, msg.Chat.ID, text)
+		err = h.answerQuestion(ctx, userID, msg.Chat.ID, updateID, text)
 	}
 
 	if err != nil {

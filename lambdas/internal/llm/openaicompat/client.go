@@ -51,7 +51,7 @@ type Config struct {
 	MaxTokens int64
 }
 
-// Client is an llm.Extractor backed by an OpenAI-compatible endpoint.
+// Client is an llm.Extractor and an llm.Chatter backed by an OpenAI-compatible endpoint.
 type Client struct {
 	api       openai.Client
 	model     string
@@ -59,8 +59,7 @@ type Client struct {
 }
 
 var (
-	_ llm.Extractor   = (*Client)(nil)
-	_ llm.QueryParser = (*Client)(nil)
+	_ llm.Extractor = (*Client)(nil)
 )
 
 // New checks cfg and builds a Client. A missing value fails here, at cold start, rather
@@ -107,18 +106,6 @@ func (c *Client) Extract(ctx context.Context, in llm.Input) (llm.Extraction, err
 	return extraction, nil
 }
 
-// ParseQuery sends one typed question to the model with the query spec schema and decodes
-// the reply. Errors follow the same rules as Extract: never the question, the reply or the
-// provider's response body.
-func (c *Client) ParseQuery(ctx context.Context, in llm.QueryInput) (llm.QuerySpec, error) {
-	var spec llm.QuerySpec
-	if err := c.complete(ctx, llm.QuerySystemPrompt(in.Categories, in.Today), llm.QueryUserMessage(in.Text),
-		"query_spec", llm.QuerySchema(in.Categories), &spec); err != nil {
-		return llm.QuerySpec{}, err
-	}
-	return spec, nil
-}
-
 // send runs one request with the client's model and token limit, and checks the reply is whole:
 // at least one choice, not cut off, not refused. Shared by every call so the error rules live in
 // one place.
@@ -150,8 +137,7 @@ func (c *Client) send(ctx context.Context, request openai.ChatCompletionNewParam
 	return resp, nil
 }
 
-// complete runs one strict structured-output call and decodes the reply into out, for Extract
-// and ParseQuery.
+// complete runs one strict structured-output call and decodes the reply into out.
 func (c *Client) complete(ctx context.Context, system, user, schemaName string, schema map[string]any, out any) error {
 	request := openai.ChatCompletionNewParams{
 		Messages: []openai.ChatCompletionMessageParamUnion{

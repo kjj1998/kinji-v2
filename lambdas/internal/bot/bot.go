@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
-	"github.com/kjj1998/kinji-v2/lambdas/internal/llm"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/telegram"
 )
@@ -34,10 +33,6 @@ type Service interface {
 	ChangeCategory(ctx context.Context, userID, txnID uuid.UUID, category string, remember bool) error
 	RetrieveCategoryNames(ctx context.Context, direction string) ([]string, error)
 	GetSpendingForPeriod(ctx context.Context, userID uuid.UUID, p review.Period, category *string) (review.SpendingReport, error)
-	Total(ctx context.Context, userID uuid.UUID, f review.Filter) ([]db.SpendingTotalRow, error)
-	Top(ctx context.Context, userID uuid.UUID, f review.Filter, highest bool, limit int) ([]db.TopTransactionsRow, error)
-	ExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error)
-	List(ctx context.Context, userID uuid.UUID, f review.Filter, limit int) ([]db.ListTransactionsRow, error)
 }
 
 // Sender is the part of the Telegram client the bot calls.
@@ -45,6 +40,7 @@ type Sender interface {
 	SendMessage(ctx context.Context, chatID int64, text string, markup *telegram.InlineKeyboardMarkup) (int64, error)
 	EditMessageText(ctx context.Context, chatID, messageID int64, text string, markup *telegram.InlineKeyboardMarkup) error
 	AnswerCallbackQuery(ctx context.Context, callbackQueryID, text string) error
+	SendChatAction(ctx context.Context, chatID int64, action string) error
 }
 
 // Links finds the kinji user a Telegram account is linked to (telegram_links).
@@ -62,14 +58,15 @@ var (
 
 // Handler is the webhook. Built once per cold start by cmd/bot.
 type Handler struct {
-	Service Service
-	Sender  Sender
-	Links   Links
-	Linker  Linker
-	Parser  llm.QueryParser  // turns typed questions into a query spec (row 23)
-	Secret  string           // the secret_token given to setWebhook
-	Now     func() time.Time // time.Now in production; fixed in tests
-	Log     *slog.Logger
+	Service   Service
+	Sender    Sender
+	Links     Links
+	Linker    Linker
+	Assistant Assistant        // answers typed questions
+	Turns     Turns            // remembers them
+	Secret    string           // the secret_token given to setWebhook
+	Now       func() time.Time // time.Now in production; fixed in tests
+	Log       *slog.Logger
 }
 
 // Handle is the Function URL entry point. Once the request is known to come from Telegram,
@@ -193,7 +190,7 @@ func (h *Handler) route(ctx context.Context, u telegram.Update) error {
 	}
 
 	if u.Message != nil {
-		return h.handleMessage(ctx, userID, u.Message)
+		return h.handleMessage(ctx, userID, u.UpdateID, u.Message)
 	}
 	return h.handleTap(ctx, userID, u.CallbackQuery)
 }

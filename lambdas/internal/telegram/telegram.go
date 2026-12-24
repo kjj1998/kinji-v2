@@ -1,5 +1,5 @@
 // Package telegram is a minimal Telegram Bot API client: the webhook update types the bot
-// reads, and the three methods it calls.
+// reads, and the methods it calls.
 package telegram
 
 import (
@@ -214,4 +214,15 @@ func (c *Client) AnswerCallbackQuery(ctx context.Context, callbackQueryID, text 
 	}
 
 	return c.call(ctx, "answerCallbackQuery", request, nil)
+}
+
+type sendChatActionRequest struct {
+	ChatID int64  `json:"chat_id"`
+	Action string `json:"action"`
+}
+
+// SendChatAction shows a status such as "typing" in the chat, for 5 seconds or until the bot's next
+// message.
+func (c *Client) SendChatAction(ctx context.Context, chatID int64, action string) error {
+	return c.call(ctx, "sendChatAction", sendChatActionRequest{ChatID: chatID, Action: action}, nil)
 }

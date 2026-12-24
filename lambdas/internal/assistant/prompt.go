@@ -74,6 +74,6 @@ func instructions(categories []llm.Category, now time.Time) string {
 	fmt.Fprintf(&b, "The same days last month: %s to %s\n", date(lastMonth), date(sameDay))
 	fmt.Fprintf(&b, "This year so far: %d-01-01 to %s\n", today.Year(), date(today))
 	fmt.Fprintf(&b, "Last year: %d-01-01 to %d-12-31\n", today.Year()-1, today.Year()-1)
-	fmt.Fprintf(&b, "Past 12 months: %s to %s\n", date(today.AddDate(-1, 0, 1)), date(today))
+	fmt.Fprintf(&b, "Past 12 months: %s to %s\n", date(today.AddDate(0, 0, 1).AddDate(-1, 0, 0)), date(today))
 	return b.String()
 }

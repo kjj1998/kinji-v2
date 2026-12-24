@@ -36,7 +36,7 @@ resource "aws_ssm_parameter" "bot_llm_api_key" {
   value_wo_version = "1"
 }
 
-# Typed questions (design.md row 23): one structured-output call per question.
+# Typed questions (design.md row 26): up to 4 LLM calls per question.
 locals {
   bot_llm_base_url = "https://api.anthropic.com/v1/"
   bot_llm_model    = "claude-haiku-5-5"
@@ -115,11 +115,12 @@ resource "aws_lambda_function" "bot" {
   architectures    = ["arm64"]
   filename         = data.archive_file.bot.output_path
   source_code_hash = data.archive_file.bot.output_base64sha256
-  # A typed question makes one LLM call (15 s per try, one retry) plus the DB queries.
-  timeout     = 30
+  # A typed question may take 45 s (internal/bot), which leaves time to send the reply. When this
+  # changes, change the review-alerts queue's visibility timeout (sqs.tf) too.
+  timeout     = 60
   memory_size = 128
-  # One person taps buttons; alerts use at most 2 (see bot_alerts), so one slot is always
-  # left for webhook taps. Also caps Neon connections at 6 (MaxConns 2 each).
+  # Alerts use at most 2 (see bot_alerts), so one slot is always left for the webhook. A typed
+  # question can hold it for 45 s; a tap then waits for Telegram to resend it. Also caps Neon connections at 6 (MaxConns 2 each).
   reserved_concurrent_executions = 3
 
   environment {

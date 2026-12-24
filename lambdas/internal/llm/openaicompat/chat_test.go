@@ -2,6 +2,7 @@ package openaicompat
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -93,11 +94,14 @@ func TestChatOmitsEmptyContent(t *testing.T) {
 	})
 	_, err := client.Chat(t.Context(), llm.ChatRequest{System: "s", Messages: []llm.Message{
 		{Role: llm.RoleUser, Text: "q"},
-		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{{ID: "1", Name: "a", Arguments: "{}"}}},
+		{Role: llm.RoleAssistant, Text: "\n\n", ToolCalls: []llm.ToolCall{{ID: "1", Name: "a", Arguments: "null"}}},
 		{Role: llm.RoleTool, ToolCallID: "1", Text: "r"},
 	}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := fmt.Sprint(body.Messages[2]["tool_calls"]); !strings.Contains(got, "arguments:{}") {
+		t.Errorf("tool calls = %s, want arguments that aren't an object sent as {}", got)
 	}
 	if _, ok := body.Messages[2]["content"]; ok {
 		t.Errorf("assistant message = %v, want no content", body.Messages[2])
@@ -163,7 +167,6 @@ func TestChatErrors(t *testing.T) {
 		{"no choices", http.StatusOK, `{"id":"1","object":"chat.completion","created":0,"model":"m","choices":[]}`, "no choices"},
 		{"cut off", http.StatusOK, toolReply(`{"role":"assistant","content":"`+secretMarker+`"}`, "length"), "cut off"},
 		{"refused", http.StatusOK, toolReply(`{"role":"assistant","content":"","refusal":"`+secretMarker+`"}`, "stop"), "refused"},
-		{"empty", http.StatusOK, toolReply(`{"role":"assistant","content":""}`, "stop"), "empty reply"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

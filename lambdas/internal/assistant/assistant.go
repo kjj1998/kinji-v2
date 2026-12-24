@@ -28,7 +28,7 @@ const (
 	maxTextRunes = 600
 )
 
-// ErrLimit means the model kept searching and never answered.
+// ErrLimit means the model never answered and nothing was found that could be shown instead.
 var ErrLimit = errors.New("assistant: no answer within the limit")
 
 // noAnswerText is sent when there is neither a usable sentence nor a result.
@@ -182,6 +182,10 @@ func (a *Assistant) Answer(ctx context.Context, userID uuid.UUID, q Question) (A
 	}
 
 	stats.HitLimit = true
+	if len(results) > 0 {
+		noText := ""
+		return finish(q, replyArgs{Text: &noText}, results, searches, stats), nil
+	}
 	return Answer{Stats: stats}, ErrLimit
 }
 

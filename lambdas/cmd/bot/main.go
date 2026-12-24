@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/assistant"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/bot"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/llm/openaicompat"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
@@ -72,7 +73,7 @@ func setup(ctx context.Context, logger *slog.Logger) (*bot.Handler, error) {
 		return nil, fmt.Errorf("load database URL: %w", err)
 	}
 
-	// The LLM client for typed questions (design.md row 23)
+	// The LLM client for typed questions
 	baseURL := os.Getenv(envLLMBaseURL)
 	if baseURL == "" {
 		return nil, fmt.Errorf("%s is not set", envLLMBaseURL)
@@ -85,8 +86,8 @@ func setup(ctx context.Context, logger *slog.Logger) (*bot.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load llm api key: %w", err)
 	}
-	// A person is waiting: 15 s per try and one retry, inside the Lambda's 30 s timeout.
-	parser, err := openaicompat.New(openaicompat.Config{
+	// A person is waiting: 15 s per try and one retry, inside the bot's 45 s per question.
+	chat, err := openaicompat.New(openaicompat.Config{
 		BaseURL: baseURL, Model: model, APIKey: apiKey,
 		Timeout: 15 * time.Second, MaxRetries: 1,
 	})
@@ -101,15 +102,18 @@ func setup(ctx context.Context, logger *slog.Logger) (*bot.Handler, error) {
 
 	store := newPgStore(pool)
 
+	service := &review.Service{Store: store}
+
 	return &bot.Handler{
-		Service: &review.Service{Store: store},
-		Sender:  telegram.New(telegramToken),
-		Links:   store,
-		Linker:  store,
-		Parser:  parser,
-		Secret:  webhookSecret,
-		Now:     time.Now,
-		Log:     logger,
+		Service:   service,
+		Sender:    telegram.New(telegramToken),
+		Links:     store,
+		Linker:    store,
+		Assistant: &assistant.Assistant{Service: service, Chat: chat, Now: time.Now},
+		Turns:     store,
+		Secret:    webhookSecret,
+		Now:       time.Now,
+		Log:       logger,
 	}, nil
 }
 

@@ -126,14 +126,14 @@ func resultText(r Result) string {
 		var lines []string
 		for _, t := range r.Totals {
 			lines = append(lines, money.Format(t.LaterCents, t.Currency)+", was "+money.Format(t.EarlierCents, t.Currency)+
-				": "+change(t.DiffCents, t.Currency, t.HasPercent, t.Percent))
+				": "+Change(t.DiffCents, t.Currency, t.HasPercent, t.Percent))
 		}
 		if len(r.Groups) > 0 {
 			lines = append(lines, "Biggest changes by "+string(r.By)+":")
 		}
 		for _, g := range r.Groups {
 			lines = append(lines, row(groupName(g.GroupName), money.Format(g.LaterCents, g.Currency)+", was "+
-				money.Format(g.EarlierCents, g.Currency)+": "+change(g.DiffCents, g.Currency, false, 0)))
+				money.Format(g.EarlierCents, g.Currency)+": "+Change(g.DiffCents, g.Currency, false, 0)))
 		}
 		return section("Spending"+describe(r.Filter)+" compared with "+r.Earlier.Label, lines)
 
@@ -178,7 +178,8 @@ func shown(n int, of int64) string {
 	return fmt.Sprintf(" (%d of %d shown)", n, of)
 }
 
-func change(diff int64, currency string, hasPercent bool, percent int64) string {
+// Change is a difference in words, e.g. "$84.20 more (26%)".
+func Change(diff int64, currency string, hasPercent bool, percent int64) string {
 	if diff == 0 {
 		return "the same"
 	}

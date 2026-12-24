@@ -1,7 +1,7 @@
 // Package review is the review bot's logic (design.md section 3 "Review bot", row 20d):
 // list what needs review, approve or correct it, remember merchants, and total spending.
 // It returns plain data. Telegram formatting (money, SGT times, buttons) lives in the bot
-// Lambda (row 21), so the same functions can back stage 2, stage 3 and an MCP server later.
+// Lambda (row 21), so the same functions can back typed questions (internal/assistant) and an MCP server later.
 //
 // Every function takes the user ID from the caller, who got it from the verified Telegram
 // sender. Never from message text.

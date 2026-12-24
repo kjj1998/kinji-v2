@@ -60,7 +60,7 @@ flowchart TB
     sweeper -- "re-queue event_id" --> queue
     tg -- "webhook" --> bot
     bot -- "replies, buttons" --> tg
-    bot -- "query spec, tools" --> llm
+    bot -- "questions, tool results" --> llm
     bot -- "reviews, spending queries" --> db
     web -.-> db
 ```
@@ -321,25 +321,28 @@ the review inbox until the web app exists, and is built before it. Built in stag
    Approve and Change category; changing a category asks "Remember this merchant?" (yes saves a
    `user` alias). `/spend` and `/spend last-month` give totals by category. Enrich pushes a
    message when it writes a `needs_review` transaction. Button taps never call the LLM.
-2. **One structured-output call for typed questions** (Decided 2026-12-18, row 23). The LLM
-   turns the text into a query spec (`intent`: total, top, list (row 23b) or unsupported; `start_date` and
-   `end_date` as inclusive SGT dates the model works out from today's date; `category` from the
-   expense list or null; `merchant`; `order` highest or lowest; `limit`). Go validates it (dates
-   parse and are in order, the category is in the list, `limit` clamped to 1-5 for `top`, 1-100 for `list`), runs the
-   matching sqlc query and formats the reply. `total` follows `/spend`'s rules (expense
-   categories, refunds net off, per currency); `top` lists outflows in expense categories;
-   `list` shows the same rows as `total`, newest first, as many as fit in one message (budget
-   4000 UTF-16 units, Telegram's unit), with a footer giving the count and total
-   ("Showing 87 of 143 · $1412.30").
-   Merchant is a case-insensitive contains match with `%` and `_` escaped. Every reply starts
-   with a bold header restating how the question was read ("Lowest · Shopping · 1–30 Nov 2026"),
-   so a misread is visible. A bad spec gets the unsupported reply and runs no query; the
-   question text is never logged. One call, no loop. Same split as enrich: the LLM extracts,
-   Go verifies.
-3. **Tool-use loop for multi-step questions** and follow-ups ("compare with last month", "and
-   the month before?", "approve all the Grab ones except #3"), added when stage 2's spec can't
-   express real questions. Read tools run directly; every write is shown back with a Confirm
-   button and runs only after the tap.
+2. **One structured-output call for typed questions** (rows 23 and 23b, 2026-12-18 to 2026-12-24).
+   The LLM turned the text into one query spec and Go ran one query. Replaced by stage 3: it read
+   every message on its own, so "What are the 4 transactions" after a total listed the wrong ones.
+3. **Tool-use loop** (`internal/assistant`; design in
+   `docs/superpowers/specs/2026-12-24-bot-assistant-design.md`).
+   - **Part 1, read-only** (Decided 2026-12-24, row 26): the model picks searches (total, list,
+     breakdown, comparison, income), Go checks the arguments and runs fixed sqlc queries, the model
+     reads the results and searches again or replies. At most 4 LLM calls, 6 searches and 45 s.
+   - **Memory:** the last 5 answered questions from the past 30 minutes (`bot_turns`): the question,
+     the searches and the sentence, never the figures, so a follow-up searches again. Older rows are
+     deleted when the next question arrives. The row is claimed by Telegram's `update_id` before
+     answering, so a resent update isn't answered twice. The price: if the Lambda dies midway,
+     that question gets no reply and has to be asked again.
+   - **The reply:** a short sentence by the model, then blocks of figures by Go, each under a bold
+     header saying which merchant, category and dates were searched. Every number in the sentence
+     must appear in a result or in the user's own questions, or Go drops the sentence. This doesn't
+     catch a real number described wrongly, so a reply that used a result always shows a block.
+   - **Refused before storing or sending to the model:** anything that looks like a one-time code
+     (`internal/otp`, shared with ingest), and questions over 500 characters.
+   - **Logs:** update ID, tool names, counts, tokens, time and outcome. Never the text.
+   - **Part 2, changes** ("approve all the Grab ones except #3"): every write is shown back with a
+     Confirm button and runs only after the tap. Not designed yet (row 32).
 
 Design rules:
 
@@ -349,14 +352,14 @@ Design rules:
   math in integer cents; the model never does arithmetic.
 - **The bot formats records itself** (lists, review cards, confirmations), so amounts, merchant
   names and dates are never retyped by the model and buttons can be attached. The model writes
-  only free-text answers, sent as plain text; the bot's own messages use HTML with one escaping
-  function (merchant names contain `*`, `_` and `.`). After a list, the model gets only a short
-  note ("shown 4 rows, #1-#4 -> ids"), so it can resolve "approve 1 and 2".
+  only a short sentence, checked (stage 3) and escaped; messages use HTML with one escaping
+  function (merchant names contain `*`, `_` and `.`). The model sees up to 20 rows of a result
+  (date, merchant, category, amount), which it needs to say why spending changed; never notes,
+  card digits or IDs (Changed 2026-12-24; was only "shown 4 rows").
 - **One operations package** (e.g. `internal/review`: `PendingReviews`, `Approve`,
   `SetCategory(remember)`, `Spending(spec)`, ...) holds the queries, validation, user scoping and
-  the confirm-before-write rule. Stage 1 handlers call it directly, stage 2's spec is its argument
-  type, stage 3's tools dispatch to the same methods, and an MCP server can wrap it later. No
-  stage is a rewrite.
+  the confirm-before-write rule. Stage 1 handlers call it directly, stage 3's tools
+  dispatch to the same methods, and an MCP server can wrap it later.
 - **Approve** moves `needs_review` to `provisional` (reviewed, not yet matched to a statement);
   `confirmed` stays reserved for statement reconciliation. Approve and Change category also set
   `reviewed_at` (row 20), the only record that you checked it.
@@ -368,12 +371,13 @@ Design rules:
   senders get no reply and a 200. Replies go to the update's `chat.id`; the stored ID is for
   messages the bot starts (review alerts). Links are created from the web
   app's settings page with `/start <code>` (section 8), or by `mint-token link-telegram`. SSM SecureStrings for the bot token, the webhook secret, its own
-  LLM API key and its database URL. Timeout around 30 s (a question is 2-3 LLM calls). Private
+  LLM API key and its database URL. Timeout 60 s (a question may take 45 s). Private
   chats only.
 - **Its own Postgres role**, `review_bot`: SELECT on transactions, categories and
   merchant_aliases; UPDATE only `status`, `merchant`, `category`, `notes`, `reviewed_at`,
   `updated_at` on transactions; INSERT and UPDATE on merchant_aliases; SELECT and
-  INSERT on `telegram_links`; SELECT and DELETE on `telegram_link_codes`. Scoped to the linked user
+  INSERT on `telegram_links`; SELECT and DELETE on `telegram_link_codes`; SELECT, INSERT and DELETE
+  on `bot_turns`, and UPDATE of its `searches` and `reply`. Scoped to the linked user
   in every query.
 - **Review alerts from enrich** (Decided 2026-12-15): a card in Telegram as soon as enrich writes a
   `needs_review` transaction, so captures get categorized on the spot instead of waiting for
@@ -399,6 +403,7 @@ Design rules:
     failure, retried, then the DLQ. Duplicates (SQS at-least-once) are possible and harmless:
     either card works, and the status check makes them rare.
   - **Infra:** event source mapping batch 5, `ReportBatchItemFailures`, `maximum_concurrency = 2`.
+    Visibility timeout 360 s, 6x the bot's, so a failed alert is retried after 6 minutes.
     Bot reserved concurrency 2 -> 3 so alerts can't take every slot from webhook taps (at most 6
     Neon connections). Bot role gains receive/delete/get-attributes on the alert queue only;
     enrich role gains send on it only. Both within the permissions boundary.
@@ -411,8 +416,8 @@ Design rules:
   not worth it at about 300 events a month. Corrections also become the labelled eval set
   (section 7).
 - LLM access through a small provider-neutral chat interface with tool support, like
-  `Extractor`. Start on Haiku; move up only if stage 2's replies are often misread or the
-  stage 3 eval shows wrong tools or arguments.
+  `Extractor`. Start on Haiku; move up only if the bot eval (section 7) shows wrong tools
+  or arguments.
 
 ### Postgres (Neon free plan) (Proposed)
 
@@ -653,7 +658,10 @@ Design in section 3 (Review bot).
 | 23b | Stage 2: list transactions | 23 | **Done 2026-12-19**, verified from Telegram (`docs/superpowers/specs/2026-12-19-bot-list-transactions-design.md`). `list` intent ("show my food transactions last month", "my last 5 grab rides"); `ListTransactions` query (the rows `SpendingTotal` counts, both directions, `occurred_at DESC, id DESC`); `review.List` clamps to `MaxListRows` (100); the bot calls `List` then `Total` with the same filter and `formatList` fills one message: rows added while the HTML stays within 4000 UTF-16 units (an emoji is 2; counting runes overran with emoji merchants), refunds shown with `+`, footer `43 transactions · $412.30` or `Showing N of 43 · ...`. No [More] button (Decided 2026-12-19): the Lambda is stateless and Telegram returns only `callback_data` (64 bytes), so a page needs the filter and offset packed into it (about 27 bytes left for the merchant; no button when it doesn't fit) or a saved-query table. Add the packed button if one message is often not enough. No migration or infra change. Tested with fake service (budget filled with plain, HTML-heavy and emoji merchants), checked by planting bugs |
 | 24 | Corrections as prompt examples in enrich | 19 | Measure the review rate before and after |
 | 25 | Extraction eval on the corrected set | 21 | The section 7 extraction eval, with corrections as labels; also checks confidence calibration and sets the threshold |
-| 26 | Stage 3: tool-use loop | 23 | Only once stage 2 can't express real questions. Writes behind Confirm; build its eval (section 7) first, with stage 2's real questions as cases |
+| 26 | Stage 3, part 1: read-only assistant | 23 | Built 2026-12-24, not yet checked live (section 3 stage 3; `docs/superpowers/plans/2026-12-24-bot-assistant.md`). `00013_bot_turns.sql`, `internal/assistant` (loop, tools, reply check), `internal/llm.Chatter`, `cmd/eval-bot` (90 of 90 runs on Haiku), the bot's SQL tested on a throwaway Postgres in CI. Replaces stage 2's `QueryParser` |
+| 32 | Stage 3, part 2: changes by message | 26 | Approve, recategorize and rename from a typed message, each behind a Confirm button. Needs its own design |
+| 33 | Add payments by message | 26 | "Lunch $8.50 cash". Needs its own design |
+| 34 | Summaries and budgets | 26 | A weekly summary, category budgets and warnings. Needs its own design |
 
 ### Milestone 4: web app (Decided 2026-12-20)
 
@@ -680,9 +688,11 @@ Design: `docs/superpowers/specs/2026-12-19-web-app-design.md`. Rows 24 and 25 wa
 - **Confidence calibration:** at the threshold, what share of auto-accepted transactions were
   later corrected? Sets the threshold from data instead of the guessed 0.7.
 - **Learning curve:** review rate per week, before and after merchant memory and prompt examples.
-- **Bot questions:** a list of questions, each with the expected tool calls and arguments
-  (stage 3). Scored on the calls, not the wording of the reply. Stage 2 has no eval (row 23):
-  its reply header shows how each question was read.
+- **Bot questions** (`lambdas/cmd/eval-bot`, 2026-12-24): 30 questions, 7 of them real, each with
+  the searches that count as right, asked 3 times each with the real model on invented data. Scored
+  on the searches and their arguments, plus words a reply must not contain; the wording is read by
+  eye. Gate: every real question passes every time, and 90% of all runs. Haiku passed 90 of 90.
+  The instructions were tuned on these same questions, so add each one the bot gets wrong in use.
 - Later: tracing and cost per event; a local model for extraction compared against the API on
   the same eval set; possibly fine-tuning a small categorizer on accumulated corrections.
 

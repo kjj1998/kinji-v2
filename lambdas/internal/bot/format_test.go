@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/assistant"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 )
@@ -393,7 +394,7 @@ func listFilter(t *testing.T) review.Filter {
 	return review.Filter{Period: p}
 }
 
-func TestFormatListFillsBudget(t *testing.T) {
+func TestListBlockFillsBudget(t *testing.T) {
 	for _, tc := range []struct {
 		name, merchant string
 		minShown       int
@@ -415,7 +416,7 @@ func TestFormatListFillsBudget(t *testing.T) {
 			}
 			totals := []db.SpendingTotalRow{{Currency: "SGD", TotalCents: 99999999, TxnCount: 150}}
 
-			out := formatList(listFilter(t), rows, totals)
+			out := listBlock(assistant.ListResult{Filter: listFilter(t), Rows: rows, Totals: totals}).fit(maxMessageUnits)
 
 			if maxMessageUnits != 4000 {
 				t.Errorf("maxMessageUnits = %d, want 4000", maxMessageUnits)
@@ -451,7 +452,7 @@ func TestFormatListFillsBudget(t *testing.T) {
 	}
 }
 
-func TestFormatListFooter(t *testing.T) {
+func TestListBlockFooter(t *testing.T) {
 	row := db.ListTransactionsRow{
 		OccurredAt: time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC), AmountCents: 680, Currency: "SGD", Direction: "outflow",
 	}
@@ -476,7 +477,7 @@ func TestFormatListFooter(t *testing.T) {
 			for i := range rows {
 				rows[i] = row
 			}
-			out := formatList(listFilter(t), rows, tc.totals)
+			out := listBlock(assistant.ListResult{Filter: listFilter(t), Rows: rows, Totals: tc.totals}).fit(maxMessageUnits)
 			lines := strings.Split(out, "\n")
 			if got := lines[len(lines)-1]; got != tc.want {
 				t.Errorf("footer = %q, want %q", got, tc.want)
@@ -488,12 +489,12 @@ func TestFormatListFooter(t *testing.T) {
 	}
 }
 
-func TestFormatListUnknownMerchant(t *testing.T) {
+func TestListBlockUnknownMerchant(t *testing.T) {
 	rows := []db.ListTransactionsRow{{
 		OccurredAt:  time.Date(2026, 11, 30, 17, 0, 0, 0, time.UTC), // 1 Dec 01:00 SGT
 		AmountCents: 680, Currency: "USD", Direction: "inflow",
 	}}
-	out := formatList(listFilter(t), rows, nil)
+	out := listBlock(assistant.ListResult{Filter: listFilter(t), Rows: rows, Totals: nil}).fit(maxMessageUnits)
 	if !strings.Contains(out, "\n1 Dec  Unknown merchant  +USD 6.80\n") {
 		t.Errorf("out = %q, want the SGT date, Unknown merchant and +USD 6.80", out)
 	}
