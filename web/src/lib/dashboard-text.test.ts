@@ -2,9 +2,13 @@ import { expect, test } from "vitest";
 import { buildDashboard, type Dashboard, type Totals } from "./dashboard";
 import {
 	change,
+	changeNote,
 	comparedWith,
 	comparison,
+	currencyNote,
+	dayText,
 	headline,
+	noSpending,
 	savingsRate,
 } from "./dashboard-text";
 
@@ -126,3 +130,51 @@ test.each([
 	["2026-01", "2026-12-20T04:00Z", "vs December"],
 ])("comparedWith(%s) at %s = %s", (month, at, text) =>
 	expect(comparedWith(month, new Date(at))).toBe(text));
+
+test.each([
+	[26490, 16870, "$264.90, up from $168.70"],
+	[41230, 47370, "$412.30, down from $473.70"],
+	[0, 800, "$0.00, down from $8.00"],
+	[6870, 0, "None in 1–20 Nov"],
+])("changeNote(%i, %i) = %s", (cents, beforeCents, text) =>
+	expect(changeNote({ name: "Food", cents, beforeCents }, "vs 1–20 Nov")).toBe(
+		text,
+	));
+
+test.each([
+	[5, "Food", 2, "5 payments, mostly Food"],
+	[3, "Food", 1, "3 payments, all Food"],
+	[1, "Food", 1, "1 payment, Food"],
+	[2, null, 1, "2 payments"],
+])("currencyNote: %i, %s, %i", (payments, mainCategory, categories, text) =>
+	expect(
+		currencyNote({
+			currency: "MYR",
+			cents: 1,
+			payments,
+			mainCategory,
+			categories,
+		}),
+	).toBe(text));
+
+test("dayText is a day of the week panel in words", () => {
+	const mark = { minute: 0, cents: 1, kind: "spent", label: "" } as const;
+	const day = "2026-12-16";
+	expect(dayText({ day, cents: 9000, marks: [mark, mark] })).toBe(
+		"Wed 16 Dec, 2 payments, $90.00",
+	);
+	expect(dayText({ day, cents: 100, marks: [mark] })).toBe(
+		"Wed 16 Dec, 1 payment, $1.00",
+	);
+	expect(dayText({ day, cents: 0, marks: [] })).toBe("Wed 16 Dec, no payments");
+});
+
+test("noSpending says why a panel is empty", () => {
+	expect(noSpending(dashboard("2026-12", {}))).toBe(
+		"No spending in December yet.",
+	);
+	expect(noSpending(dashboard("2026-10", {}))).toBe("No spending in October.");
+	expect(noSpending(dashboard("2026-10", { payments: 2 }))).toBe(
+		"Refunds cancelled out the spending in October.",
+	);
+});

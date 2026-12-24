@@ -1,8 +1,15 @@
 import { Select, Stack } from "@mantine/core";
 import { createFileRoute, Link, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { BiggestChanges } from "../../components/dashboard/BiggestChanges";
+import { CategoryBars } from "../../components/dashboard/CategoryBars";
 import classes from "../../components/dashboard/dashboard.module.css";
+import { MonthlyTrend } from "../../components/dashboard/MonthlyTrend";
+import { OtherCurrencies } from "../../components/dashboard/OtherCurrencies";
+import { RecentPayments } from "../../components/dashboard/RecentPayments";
 import { StatCards } from "../../components/dashboard/StatCards";
+import { TopMerchants } from "../../components/dashboard/TopMerchants";
+import { WeekStrips } from "../../components/dashboard/WeekStrips";
 import { LoadError } from "../../components/LoadError";
 import { StaleNotice } from "../../components/StaleNotice";
 import { keepLast } from "../../lib/keep-last";
@@ -63,6 +70,19 @@ function Dashboard() {
 			>
 				<StatCards data={data} />
 				{uncategorized > 0 && <NeedCategory count={uncategorized} />}
+				<div className={classes.grid}>
+					<div className={classes.gridColumn}>
+						<CategoryBars data={data} />
+						<MonthlyTrend data={data} />
+						<WeekStrips data={data} />
+					</div>
+					<div className={classes.gridColumn}>
+						<OtherCurrencies data={data} />
+						<BiggestChanges data={data} />
+						<TopMerchants data={data} />
+						<RecentPayments data={data} />
+					</div>
+				</div>
 			</Stack>
 		</Stack>
 	);

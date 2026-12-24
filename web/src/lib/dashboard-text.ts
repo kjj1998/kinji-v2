@@ -1,11 +1,18 @@
 // The dashboard's sentences and badges.
 
-import type { Dashboard, Totals } from "./dashboard";
+import type {
+	Change,
+	CurrencySpending,
+	Dashboard,
+	Totals,
+	WeekDay,
+} from "./dashboard";
 import { formatAmount, formatWholeDollars } from "./money";
 import {
 	addMonths,
 	comparisonRange,
 	currentMonth,
+	dayLabel,
 	type Month,
 	monthLabel,
 	monthName,
@@ -44,7 +51,7 @@ export function headline(d: Dashboard, now: Date): Headline {
 	return {
 		before: d.isCurrent ? "You've spent " : "You spent ",
 		amount,
-		after: ` in ${month}, across ${payments} ${payments === 1 ? "payment" : "payments"}.`,
+		after: ` in ${month}, across ${countPayments(payments)}.`,
 	};
 }
 
@@ -110,4 +117,37 @@ export function savingsRate({ saved, income }: Totals): string {
 	if (income <= 0) return "–";
 	const rate = ((saved / income) * 100).toFixed(1);
 	return `${rate === "-0.0" ? "0.0" : rate}%`;
+}
+
+function countPayments(n: number): string {
+	return `${n} ${n === 1 ? "payment" : "payments"}`;
+}
+
+// compared: comparedWith's text. It names the days, because "last month" would be wrong when the
+// spending came later in it.
+export function changeNote(c: Change, compared: string): string {
+	if (c.beforeCents === 0) return `None in ${compared.replace("vs ", "")}`;
+	const direction = c.cents > c.beforeCents ? "up" : "down";
+	return `${formatAmount(c.cents, "SGD")}, ${direction} from ${formatAmount(c.beforeCents, "SGD")}`;
+}
+
+export function currencyNote(c: CurrencySpending): string {
+	const count = countPayments(c.payments);
+	if (!c.mainCategory) return count;
+	if (c.payments === 1) return `${count}, ${c.mainCategory}`;
+	return `${count}, ${c.categories === 1 ? "all" : "mostly"} ${c.mainCategory}`;
+}
+
+// A day of the week panel for screen readers, in place of its marks.
+export function dayText({ day, cents, marks }: WeekDay): string {
+	const label = dayLabel(day, true);
+	if (marks.length === 0) return `${label}, no payments`;
+	return `${label}, ${countPayments(marks.length)}, ${formatAmount(cents, "SGD")}`;
+}
+
+// Why the spending panels are empty.
+export function noSpending({ month, isCurrent, now }: Dashboard): string {
+	const name = monthName(month);
+	if (now.payments > 0) return `Refunds cancelled out the spending in ${name}.`;
+	return isCurrent ? `No spending in ${name} yet.` : `No spending in ${name}.`;
 }

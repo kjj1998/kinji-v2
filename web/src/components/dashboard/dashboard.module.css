@@ -120,6 +120,251 @@
 	outline-offset: 2px;
 }
 
+.grid,
+.gridColumn {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	align-content: start;
+}
+
+.panel {
+	padding: 16px 18px;
+	border-radius: 12px;
+	background: #ffffff;
+	font-size: 14px;
+}
+
+.panelHead {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: baseline;
+	gap: 0 12px;
+	margin-bottom: 10px;
+}
+
+.panelHead h2 {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 700;
+}
+
+.empty {
+	margin: 0;
+	color: var(--mantine-color-tetsukon-6);
+}
+
+.list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.amount {
+	font-weight: 600;
+	text-align: right;
+	white-space: nowrap;
+}
+
+.amount[data-tone="good"] {
+	color: var(--mantine-color-tokiwa-6);
+}
+
+.amount[data-tone="bad"] {
+	color: var(--mantine-color-beni-6);
+}
+
+/* The list panels. */
+.row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 7px 0;
+}
+
+.row + .row {
+	border-top: 1px solid var(--mantine-color-tetsukon-1);
+}
+
+.rowText {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.rank {
+	flex: none;
+	width: 22px;
+	border-radius: 11px;
+	background: var(--mantine-color-kin-1);
+	color: var(--mantine-color-kin-8);
+	font-size: 12px;
+	font-weight: 700;
+	line-height: 22px;
+	text-align: center;
+}
+
+.tag {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 6px;
+	background: var(--mantine-color-beni-6);
+	color: #ffffff;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+/* Spending by category. */
+.category {
+	display: grid;
+	grid-template-columns: 96px minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 12px;
+	padding: 5px 0;
+}
+
+.category .amount {
+	min-width: 76px;
+}
+
+.bar {
+	height: 10px;
+	min-width: 3px;
+	border-radius: 0 4px 4px 0;
+	background: var(--mantine-color-tetsukon-2);
+}
+
+.bar[data-accent] {
+	background: var(--mantine-color-kin-5);
+}
+
+/* Monthly trend. The months share their two rows, so bars stand on one line even when "Dec so far"
+   takes two. */
+.trend {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	grid-template-rows: 150px auto;
+	gap: 5px 14px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 12px;
+	text-align: center;
+	color: var(--mantine-color-tetsukon-6);
+}
+
+.trend li {
+	display: grid;
+	grid-row: span 2;
+	grid-template-rows: subgrid;
+}
+
+.trend li[data-selected] {
+	color: var(--mantine-color-tetsukon-9);
+	font-weight: 700;
+}
+
+.column {
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	gap: 4px;
+	border-bottom: 1px solid var(--mantine-color-tetsukon-1);
+}
+
+.columnBar {
+	border-radius: 4px 4px 0 0;
+	background: var(--mantine-color-tetsukon-2);
+}
+
+[data-selected] .columnBar {
+	background: var(--mantine-color-kin-5);
+}
+
+.columnBar[data-partial] {
+	background: repeating-linear-gradient(
+		135deg,
+		var(--mantine-color-kin-5) 0 6px,
+		transparent 6px 9px
+	);
+}
+
+/* This week. */
+.strip {
+	display: grid;
+	grid-template-columns: 74px minmax(0, 1fr) 84px;
+	align-items: center;
+	gap: 8px;
+	min-height: 30px;
+}
+
+.ruler {
+	position: relative;
+	height: 24px;
+	border-bottom: 1px solid var(--mantine-color-tetsukon-2);
+}
+
+/* Wider than the mark, so it is easy to point at. */
+.markArea {
+	position: absolute;
+	bottom: 0;
+	display: flex;
+	justify-content: center;
+	align-items: flex-end;
+	width: 14px;
+	height: 100%;
+	margin-left: -7px;
+}
+
+.mark {
+	width: 4px;
+	min-height: 3px;
+	border-radius: 2px 2px 0 0;
+	box-shadow: 0 0 0 1px #ffffff;
+}
+
+.mark[data-kind="spent"],
+.key [data-kind="spent"]::before {
+	background: var(--mantine-color-kin-5);
+}
+
+.mark[data-kind="review"],
+.key [data-kind="review"]::before {
+	background: var(--mantine-color-beni-6);
+}
+
+.mark[data-kind="in"],
+.key [data-kind="in"]::before {
+	background: var(--mantine-color-tetsukon-3);
+}
+
+.hours,
+.key {
+	display: flex;
+	color: var(--mantine-color-tetsukon-6);
+	font-size: 12px;
+}
+
+.hours {
+	justify-content: space-between;
+}
+
+.key {
+	flex-wrap: wrap;
+	gap: 4px 16px;
+}
+
+.key span::before {
+	content: "";
+	display: inline-block;
+	width: 4px;
+	height: 12px;
+	margin-right: 6px;
+	border-radius: 2px 2px 0 0;
+	vertical-align: -1px;
+}
+
 @media (min-width: 60em) {
 	.headline {
 		font-size: 32px;
@@ -131,5 +376,9 @@
 
 	.value {
 		font-size: 24px;
+	}
+
+	.grid {
+		grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
 	}
 }
