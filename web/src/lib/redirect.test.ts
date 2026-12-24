@@ -35,3 +35,12 @@ test.each([
 
 test("no host to compare with: returns to the start", () =>
 	expect(returnPath("https://kinji.dev/review", null)).toBe("/"));
+
+// new URL() collapses the dots, which leaves "//evil.com".
+test.each([
+	"/.//evil.com",
+	"/x/..//evil.com",
+	"/%2e//evil.com",
+	"/./\\evil.com",
+])("%j can't turn into another site", (target) =>
+	expect(safeRedirect(target)).toBe("/"));

@@ -84,15 +84,20 @@ afterAll(async () => {
 });
 
 test("list and count: only what needs review, oldest first", async () => {
-	const newer = await seed({ occurred_at: "2026-12-22T00:00:00Z" });
+	// Same time, larger id first, so insertion order can't pass for id order.
+	const [low, high] = [
+		"0190a000-0000-7000-8000-000000000001",
+		"0190a000-0000-7000-8000-000000000002",
+	];
+	await seed({ id: high, occurred_at: "2026-12-22T00:00:00Z" });
+	await seed({ id: low, occurred_at: "2026-12-22T00:00:00Z" });
 	const older = await seed({ occurred_at: "2026-11-01T00:00:00Z" });
-	const same = [newer, await seed({ occurred_at: "2026-12-22T00:00:00Z" })];
 	for (const status of ["provisional", "confirmed", "flagged"])
 		await seed({ status });
 	await seed({ user_id: other });
 
 	const rows = await listReview(app, me);
-	expect(rows.map((t) => t.id)).toEqual([older, ...same.sort()]);
+	expect(rows.map((t) => t.id)).toEqual([older, low, high]);
 	expect(await countReview(app, me)).toBe(3);
 });
 

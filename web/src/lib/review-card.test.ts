@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { ReviewRow } from "../server/db/review";
 import {
+	leavingNotice,
 	mainAction,
 	neighbour,
 	offersRememberCategory,
@@ -49,9 +50,18 @@ test("without a category there is nothing to approve", () => {
 	expect(mainAction(uncategorized, null)).toEqual({
 		kind: "none",
 		label: "Approve",
+		reason: "Pick a category first.",
 	});
 	expect(mainAction(uncategorized, "Food").kind).toBe("save");
 });
+
+// Enrich stores 0 when it can't read the amount.
+test("an unread amount can't be approved as $0.00", () =>
+	expect(mainAction({ ...row, amountCents: 0 }, null)).toEqual({
+		kind: "none",
+		label: "Approve",
+		reason: "No amount. Use Edit to add it.",
+	}));
 
 test("remembering is offered for a new category on a merchant that repeats", () => {
 	expect(offersRememberCategory(row, "Travel")).toBe(true);
@@ -78,3 +88,16 @@ test.each([
 	["nowhere when none are left", "b", [], null],
 ])("neighbour: %s", (_name, left, now, want) =>
 	expect(neighbour(left, ["a", "b", "c", "d"], now)).toBe(want));
+
+test.each([
+	["Kopi", { how: "done" }, null],
+	["Kopi", { how: "gone" }, "This transaction was deleted: Kopi."],
+	[
+		"Kopi",
+		{ how: "reviewed", category: "Food" },
+		"Already reviewed: Kopi is saved as Food.",
+	],
+	["Kopi", { how: "reviewed", category: null }, "Already reviewed: Kopi."],
+	[null, { how: "gone" }, "This transaction was deleted: Unknown merchant."],
+] as const)("notice when %s leaves (%j)", (name, leaving, text) =>
+	expect(leavingNotice(name, leaving)).toBe(text));

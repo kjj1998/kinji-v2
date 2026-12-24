@@ -1,33 +1,50 @@
-import { Stack, Text, Title } from "@mantine/core";
+import { CloseButton, Stack, Text, Title } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { type FocusEvent, useEffect, useRef, useState } from "react";
 import { LoadError } from "../../components/LoadError";
-import { type Leaving, ReviewCard } from "../../components/ReviewCard";
+import { type Picked, ReviewCard } from "../../components/ReviewCard";
+import { StaleNotice } from "../../components/StaleNotice";
 import {
 	type DrawerMode,
 	TransactionDrawer,
 } from "../../components/TransactionDrawer";
-import { neighbour, waitingLabel } from "../../lib/review-card";
+import { keepLast } from "../../lib/keep-last";
+import {
+	type Leaving,
+	leavingNotice,
+	neighbour,
+	waitingLabel,
+} from "../../lib/review-card";
 import { merchantName } from "../../lib/transaction-display";
 import type { ReviewRow } from "../../server/db/review";
 import { getReviewPage } from "../../server/review";
+import type { ReviewPage as ReviewPageData } from "../../server/review-logic";
 import { tokens } from "../../theme";
 
+const kept = keepLast<ReviewPageData>();
+
 export const Route = createFileRoute("/_authed/review")({
-	loader: () => getReviewPage(),
+	loader: ({ cause }) => kept.load("review", cause, () => getReviewPage()),
 	head: () => ({ meta: [{ title: "Review · kinji" }] }),
 	component: ReviewPage,
 	errorComponent: LoadError,
 });
 
+// Longer than a double click.
+const SETTLE_MS = 500;
+
 function ReviewPage() {
-	const { rows, categories } = Route.useLoaderData();
+	const data = Route.useLoaderData();
+	useEffect(() => kept.shown("review", data));
+	const { rows, categories, stale } = data;
 	const router = useRouter();
 	// Handled on this page. Hidden at once, and kept hidden: with two in quick succession, the first
 	// reload can still list the second.
 	const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
-	const [notice, setNotice] = useState<string | null>(null);
+	// Kept until dismissed: another payment's success must not hide them.
+	const [notices, setNotices] = useState<string[]>([]);
+	const lastLeft = useRef(Number.NEGATIVE_INFINITY);
 	const [mode, setMode] = useState<DrawerMode>({ kind: "add" });
 	const [opened, drawer] = useDisclosure(false);
 
@@ -37,21 +54,16 @@ function ReviewPage() {
 		opened,
 	);
 
-	function leave(row: ReviewRow, how: Leaving) {
-		const name = merchantName(row) ?? "Unknown merchant";
+	function leave(row: ReviewRow, leaving: Leaving) {
+		lastLeft.current = performance.now();
 		setHandled((previous) => new Set(previous).add(row.id));
-		setNotice(
-			how === "reviewed"
-				? `Already reviewed: ${name}.`
-				: how === "gone"
-					? `This transaction was deleted: ${name}.`
-					: null,
-		);
+		const text = leavingNotice(merchantName(row), leaving);
+		if (text) setNotices((previous) => [...previous, text]);
 		return router.invalidate();
 	}
 
-	function edit(row: ReviewRow) {
-		setMode({ kind: "edit", row });
+	function edit(row: ReviewRow, picked?: Picked) {
+		setMode({ kind: "edit", row, picked });
 		drawer.open();
 	}
 
@@ -67,10 +79,7 @@ function ReviewPage() {
 						: "Nothing to review. New payments that need a look will show up here."}
 				</Text>
 			</div>
-			{/* Always there, so screen readers notice when text appears in it. */}
-			<Text role="status" style={{ display: notice ? undefined : "contents" }}>
-				{notice}
-			</Text>
+			{stale && <StaleNotice />}
 
 			<Stack gap="md" onFocusCapture={focus.track}>
 				{waiting.map((row) => (
@@ -78,12 +87,35 @@ function ReviewPage() {
 						key={row.id}
 						row={row}
 						categories={categories}
-						onLeave={(how) => leave(row, how)}
-						onReload={() => router.invalidate()}
-						onEdit={() => edit(row)}
+						onLeave={(leaving) => leave(row, leaving)}
+						// sync: resolve once the new rows are in, not when loading starts.
+						onReload={() => router.invalidate({ sync: true })}
+						onEdit={(picked) => edit(row, picked)}
+						justMoved={() => performance.now() - lastLeft.current < SETTLE_MS}
 					/>
 				))}
 			</Stack>
+
+			{/* On screen however far down the card was. The status element is always there, so screen
+			    readers notice when text appears in it. */}
+			<div
+				className="kinji-notice"
+				data-shown={notices.length > 0 || undefined}
+			>
+				<Stack gap={4} role="status">
+					{notices.map((text) => (
+						<Text key={text}>{text}</Text>
+					))}
+				</Stack>
+				{notices.length > 0 && (
+					<CloseButton
+						variant="transparent"
+						c="white"
+						aria-label="Dismiss"
+						onClick={() => setNotices([])}
+					/>
+				)}
+			</div>
 
 			<TransactionDrawer
 				opened={opened}

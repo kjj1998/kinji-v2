@@ -17,10 +17,12 @@ import {
 } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { LoadError } from "../../components/LoadError";
+import { StaleNotice } from "../../components/StaleNotice";
 import {
 	type DrawerMode,
 	TransactionDrawer,
 } from "../../components/TransactionDrawer";
+import { keepLast } from "../../lib/keep-last";
 import { type Month, monthLabel } from "../../lib/sgt";
 import {
 	hasFilters,
@@ -28,6 +30,7 @@ import {
 	type TransactionsSearch,
 } from "../../lib/transactions-search";
 import { getTransactionsPage } from "../../server/transactions";
+import type { TransactionsPage as TransactionsPageData } from "../../server/transactions-logic";
 import { tokens } from "../../theme";
 
 // A separate download, so other pages don't pay for AG Grid.
@@ -35,17 +38,25 @@ const TransactionsGrid = lazy(
 	() => import("../../components/TransactionsGrid"),
 );
 
+const kept = keepLast<TransactionsPageData>();
+
 export const Route = createFileRoute("/_authed/transactions")({
 	validateSearch: parseTransactionsSearch,
 	loaderDeps: ({ search }) => search,
-	loader: ({ deps }) => getTransactionsPage({ data: deps }),
+	loader: ({ deps, cause }) =>
+		kept.load(JSON.stringify(deps), cause, () =>
+			getTransactionsPage({ data: deps }),
+		),
 	head: () => ({ meta: [{ title: "Transactions · kinji" }] }),
 	component: TransactionsPage,
 	errorComponent: LoadError,
 });
 
 function TransactionsPage() {
-	const { month, months, categories, rows } = Route.useLoaderData();
+	const data = Route.useLoaderData();
+	const deps = Route.useLoaderDeps();
+	useEffect(() => kept.shown(JSON.stringify(deps), data));
+	const { month, months, categories, rows, stale } = data;
 	const search = Route.useSearch();
 	const navigate = Route.useNavigate();
 	const router = useRouter();
@@ -90,6 +101,8 @@ function TransactionsPage() {
 				</Title>
 				<Button onClick={() => open({ kind: "add" })}>Add transaction</Button>
 			</Group>
+
+			{stale && <StaleNotice />}
 
 			<Group gap="sm" align="flex-end">
 				<Select

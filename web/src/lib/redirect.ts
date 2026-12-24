@@ -14,6 +14,8 @@ export function safeRedirect(target: string | undefined): string {
 		return "/";
 	}
 	if (url.origin !== BASE || url.pathname === "/login") return "/";
+	// Again after parsing, which turns "/.//evil.com" into "//evil.com".
+	if (url.pathname.startsWith("//")) return "/";
 	return url.pathname + url.search + url.hash;
 }
 

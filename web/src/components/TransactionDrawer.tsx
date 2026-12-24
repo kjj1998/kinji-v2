@@ -47,7 +47,12 @@ import { tokens } from "../theme";
 import { Confirm, useOncePerEvent } from "./Confirm";
 
 export type DrawerMode =
-	| { kind: "edit"; row: TransactionRow }
+	// picked: chosen before opening, so it starts as an unsaved change.
+	| {
+			kind: "edit";
+			row: TransactionRow;
+			picked?: { category: string; remember: boolean };
+	  }
 	| { kind: "add" };
 
 export interface TransactionDrawerProps {
@@ -183,9 +188,12 @@ function DrawerForm({
 	const [initial, setInitial] = useState(() =>
 		mode.kind === "edit" ? formFromRow(mode.row) : newForm(new Date()),
 	);
-	const [form, setForm] = useState(initial);
+	const picked = mode.kind === "edit" ? mode.picked : undefined;
+	const [form, setForm] = useState(() =>
+		picked ? { ...initial, category: picked.category } : initial,
+	);
 	const [errors, setErrors] = useState<FormErrors>({});
-	const [remember, setRemember] = useState(false);
+	const [remember, setRemember] = useState(picked?.remember ?? false);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [pending, setPending] = useState<"save" | "delete" | null>(null);
 	const [deleted, setDeleted] = useState(false);

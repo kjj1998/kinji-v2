@@ -15,22 +15,28 @@ export function suggestion(
 export type MainAction =
 	| { kind: "approve"; label: string }
 	| { kind: "save"; label: string; category: string }
-	// No category to approve. The button is disabled.
-	| { kind: "none"; label: string };
+	// Not ready to approve. The button is disabled, with the reason beside it.
+	| { kind: "none"; label: string; reason: string };
 
 // picked: the category chosen on the card, null until one is.
 export function mainAction(
-	row: Pick<ReviewRow, "category">,
+	row: Pick<ReviewRow, "category" | "amountCents">,
 	picked: string | null,
 ): MainAction {
 	if (picked !== null && picked !== row.category)
 		return { kind: "save", label: `Save as ${picked}`, category: picked };
-	return { kind: row.category === null ? "none" : "approve", label: "Approve" };
+	const label = "Approve";
+	if (row.category === null)
+		return { kind: "none", label, reason: "Pick a category first." };
+	// Enrich stores 0 when it couldn't read the amount.
+	if (row.amountCents === 0)
+		return { kind: "none", label, reason: "No amount. Use Edit to add it." };
+	return { kind: "approve", label };
 }
 
 // The server checks the merchant again on save.
 export function offersRememberCategory(
-	row: Pick<ReviewRow, "category" | "merchantRaw">,
+	row: Pick<ReviewRow, "category" | "amountCents" | "merchantRaw">,
 	picked: string | null,
 ): boolean {
 	return (
@@ -54,4 +60,24 @@ export function neighbour(
 		...before.slice(0, at).reverse(),
 	];
 	return candidates.find((id) => now.includes(id)) ?? null;
+}
+
+// "done": handled on the page. "reviewed": handled before this, in Telegram or by a try whose
+// answer got lost, and saved under `category` if that could be looked up. "gone": deleted elsewhere.
+export type Leaving =
+	| { how: "done" }
+	| { how: "gone" }
+	| { how: "reviewed"; category: string | null };
+
+// What to say when a payment leaves the list. Nothing when it did what was asked.
+export function leavingNotice(
+	merchant: string | null,
+	leaving: Leaving,
+): string | null {
+	const name = merchant ?? "Unknown merchant";
+	if (leaving.how === "done") return null;
+	if (leaving.how === "gone") return `This transaction was deleted: ${name}.`;
+	return leaving.category
+		? `Already reviewed: ${name} is saved as ${leaving.category}.`
+		: `Already reviewed: ${name}.`;
 }

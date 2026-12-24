@@ -7,25 +7,32 @@ import {
 	redirect,
 	useRouter,
 } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { KinjiMark } from "../components/KinjiMark";
 import { LoadError } from "../components/LoadError";
 import { authClient } from "../lib/auth-client";
+import { keepLast } from "../lib/keep-last";
 import { getReviewCount } from "../server/review";
-import { getSessionUser } from "../server/session";
+import { getSessionUser, type SessionUser } from "../server/session";
 import { tokens } from "../theme";
+
+const kept = keepLast<{ user: SessionUser }>();
 
 // Every page except /login sits under this layout. The guard is for navigation only: server
 // functions check the session themselves (requireSessionUserId).
 export const Route = createFileRoute("/_authed")({
-	beforeLoad: async ({ location }) => {
-		const user = await getSessionUser();
-		if (!user) {
-			throw redirect({ to: "/login", search: { redirect: location.href } });
-		}
-		return { user };
-	},
+	beforeLoad: ({ location, cause }) =>
+		// With the connection down, the pages already loaded stay usable.
+		kept.load("user", cause, async () => {
+			const user = await getSessionUser();
+			if (!user) {
+				throw redirect({ to: "/login", search: { redirect: location.href } });
+			}
+			return { user };
+		}),
 	// Runs again on every navigation and after every change, so the count stays right.
-	loader: () => getReviewCount(),
+	// Never fails the layout: a request that gets lost means no number, like any other failure.
+	loader: () => getReviewCount().catch(() => null),
 	component: AuthedLayout,
 	// The session lookup itself can fail, e.g. when the database is down.
 	errorComponent: LoadError,
@@ -40,6 +47,7 @@ const links = [
 
 function AuthedLayout() {
 	const { user } = Route.useRouteContext();
+	useEffect(() => kept.shown("user", { user, stale: false }));
 	// null when it couldn't be loaded.
 	const waiting = Route.useLoaderData() ?? 0;
 	const router = useRouter();

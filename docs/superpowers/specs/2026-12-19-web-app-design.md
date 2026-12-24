@@ -198,11 +198,21 @@ Definitions, all for the selected SGT month, SGD only:
 
 - Lists `needs_review` transactions, oldest first (the same set and order as the bot's
   `/review`).
-- Each item: [Approve], a category picker (with the remember checkbox), [Edit] (opens the
-  drawer), [Delete].
-- Approve is the bot's `ApproveTransaction`: only acts while the row is still `needs_review`.
-  Acting on an item already handled in Telegram shows "Already reviewed" and drops it from the
-  list.
+- Each item: one main button, a category picker (with the remember checkbox), [Edit] (opens the
+  drawer, keeping a category picked on the card), [Delete]. The main button is [Approve] until
+  another category is picked, then [Save as <category>], which changes only the category.
+- Approve only acts while the row is still `needs_review`, like the bot's `ApproveTransaction`.
+  Unlike the bot's, it needs a category (without one the payment would count in no total) and an
+  amount (enrich stores 0 when it couldn't read one).
+- Acting on an item already handled elsewhere changes nothing, says "Already reviewed" with the
+  category it was saved under, and drops it from the list.
+- For half a second after a card leaves, clicks on the other main buttons are ignored: the next
+  card moves up, and a double click would approve it unseen.
+- The sidebar shows how many are waiting. If that can't be loaded, it shows no number.
+
+Both pages: Back, reload or closing the tab with unsaved edits in the drawer asks first. If a
+refresh fails, the page stays as it was, with a message and [Try again]. Logging in again returns to
+the page and filters you were on.
 
 ### Settings (`/settings`)
 

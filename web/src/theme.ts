@@ -1,5 +1,6 @@
 import {
 	Button,
+	Checkbox,
 	type CSSVariablesResolver,
 	createTheme,
 	Drawer,
@@ -99,6 +100,8 @@ export const theme = createTheme({
 	components: {
 		// Panels, not page: Mantine would give them the mist body colour.
 		Drawer: Drawer.extend({ styles: { content: panel, header: panel } }),
+		// An indigo tick: white on gold fails contrast.
+		Checkbox: Checkbox.extend({ defaultProps: { iconColor: tokens.indigo } }),
 		Modal: Modal.extend({ styles: { content: panel, header: panel } }),
 		// Gold buttons carry indigo text: gold on white, or white on gold, fails contrast.
 		Button: Button.extend({
@@ -117,6 +120,8 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
 	light: {
 		"--mantine-color-body": tokens.mist,
 		"--mantine-color-error": tokens.beni,
+		// Mantine's grey is too faint to read on white.
+		"--mantine-color-placeholder": tokens.ink2,
 	},
 	dark: {},
 });

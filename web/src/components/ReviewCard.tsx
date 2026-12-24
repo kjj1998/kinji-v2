@@ -9,8 +9,9 @@ import {
 	Text,
 } from "@mantine/core";
 import { useServerFn } from "@tanstack/react-start";
-import { useRef, useState } from "react";
+import { type MouseEvent, useRef, useState } from "react";
 import {
+	type Leaving,
 	mainAction,
 	offersRememberCategory,
 	suggestion,
@@ -26,17 +27,22 @@ import { tokens } from "../theme";
 import { Confirm } from "./Confirm";
 import { Figures } from "./Figures";
 
-// "done": handled here. "reviewed" and "gone": someone else got there first.
-export type Leaving = "done" | "reviewed" | "gone";
+export interface Picked {
+	category: string;
+	remember: boolean;
+}
 
 interface ReviewCardProps {
 	row: ReviewRow;
 	categories: CategoryRow[];
 	// The payment no longer needs review.
-	onLeave: (how: Leaving) => void;
+	onLeave: (leaving: Leaving) => void;
 	// Reloads the list. Resolves when the new rows are in.
 	onReload: () => Promise<void>;
-	onEdit: () => void;
+	// picked: the category chosen here and not saved yet.
+	onEdit: (picked?: Picked) => void;
+	// True just after another card left: this one may have moved under a double click.
+	justMoved: () => boolean;
 }
 
 type Pending = "save" | "delete" | null;
@@ -53,6 +59,7 @@ export function ReviewCard({
 	onLeave,
 	onReload,
 	onEdit,
+	justMoved,
 }: ReviewCardProps) {
 	const [picked, setPicked] = useState<string | null>(null);
 	const [remember, setRemember] = useState(false);
@@ -101,10 +108,20 @@ export function ReviewCard({
 	}
 
 	const showChanged = () =>
-		showLatest("This changed somewhere else. Here's the latest version.");
+		showLatest(
+			"Not saved: this changed somewhere else. Here's the latest version.",
+		);
 
-	function onMain() {
+	async function leaveReviewed() {
+		const { id } = row;
+		const latest = await load({ data: { id } }).catch(() => null);
+		onLeave({ how: "reviewed", category: latest?.category ?? null });
+	}
+
+	function onMain(event: MouseEvent) {
 		if (main.kind === "none") return;
+		// detail is 0 for the keyboard, which can't hit a card by accident.
+		if (event.detail > 0 && justMoved()) return;
 		const { id, version } = row;
 		return send("save", SAVE_FAILED, async () => {
 			const answer =
@@ -121,10 +138,11 @@ export function ReviewCard({
 			if (!answer) return;
 			switch (answer.result) {
 				case "saved":
-					return onLeave("done");
+					return onLeave({ how: "done" });
 				case "reviewed":
+					return leaveReviewed();
 				case "gone":
-					return onLeave(answer.result);
+					return onLeave({ how: "gone" });
 				case "invalid":
 					return showLatest("That category no longer exists. Pick another.");
 				default:
@@ -140,12 +158,15 @@ export function ReviewCard({
 			const answer = await remove({ data: { id, version } });
 			if (!answer) return;
 			// "gone": someone else deleted it first, which is what was asked for.
-			if (answer.result !== "changed") return onLeave("done");
+			if (answer.result !== "changed") return onLeave({ how: "done" });
 			const latest = await load({ data: { id } });
 			if (latest === undefined) return;
-			if (latest === null) return onLeave("done");
-			if (latest.status !== "needs_review") return onLeave("reviewed");
-			await showChanged();
+			if (latest === null) return onLeave({ how: "done" });
+			if (latest.status !== "needs_review")
+				return onLeave({ how: "reviewed", category: latest.category });
+			await showLatest(
+				"Not deleted: this changed somewhere else. Here's the latest version.",
+			);
 		});
 	}
 
@@ -161,7 +182,13 @@ export function ReviewCard({
 			withBorder
 		>
 			<Group justify="space-between" align="baseline" wrap="nowrap" gap="md">
-				<Text fw={600} size="lg" style={{ overflowWrap: "anywhere" }}>
+				<Text
+					component="h2"
+					m={0}
+					fw={600}
+					size="lg"
+					style={{ overflowWrap: "anywhere" }}
+				>
 					{name}
 				</Text>
 				<Text
@@ -210,6 +237,7 @@ export function ReviewCard({
 						<Checkbox
 							label={`Use this category for future payments from ${row.merchantRaw?.trim()}`}
 							checked={remember}
+							styles={{ label: { overflowWrap: "anywhere" } }}
 							onChange={(e) => setRemember(e.currentTarget.checked)}
 						/>
 					)}
@@ -230,12 +258,25 @@ export function ReviewCard({
 				>
 					{main.label}
 				</Button>
-				<Button variant="default" onClick={onEdit} disabled={pending !== null}>
+				<Button
+					variant="default"
+					onClick={() =>
+						onEdit(
+							main.kind === "save"
+								? {
+										category: main.category,
+										remember: rememberOffered && remember,
+									}
+								: undefined,
+						)
+					}
+					disabled={pending !== null}
+				>
 					Edit
 				</Button>
 				{main.kind === "none" && (
 					<Text size="sm" c={tokens.ink2}>
-						Pick a category first.
+						{main.reason}
 					</Text>
 				)}
 				<Button
@@ -258,7 +299,7 @@ export function ReviewCard({
 				onCancel={() => setConfirmingDelete(false)}
 				onConfirm={onDelete}
 			>
-				This can't be undone.
+				{name}, {signedAmount(row)}. This can't be undone.
 			</Confirm>
 		</Paper>
 	);
