@@ -289,6 +289,19 @@ func TestBreakdownLimit(t *testing.T) {
 	}
 }
 
+// A trip with many shops must not push out the home currency.
+func TestBreakdownLimitKeepsEveryCurrency(t *testing.T) {
+	e := newEnv(t)
+	for i := range 23 {
+		e.seed(txn{merchant: fmt.Sprintf("Trip %02d", i), currency: "MYR", cents: int64(100 + i)})
+	}
+	e.seed(txn{merchant: "Home 1", cents: 50}, txn{merchant: "Home 2", cents: 40})
+	rows := e.breakdown("merchant", nil)
+	if len(rows) != 20 || rows[0].GroupName != "Trip 22" || rows[18].GroupName != "Home 1" || rows[19].GroupName != "Home 2" {
+		t.Errorf("%d rows: %+v", len(rows), rows)
+	}
+}
+
 func (e *env) compare(change func(*db.CompareSpendingParams)) []db.CompareSpendingRow {
 	e.t.Helper()
 	arg := db.CompareSpendingParams{UserID: e.me, StartAt: decStart, EndAt: decEnd, EarlierStartAt: novStart, EarlierEndAt: decStart}

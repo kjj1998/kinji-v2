@@ -15,32 +15,12 @@ import (
 	"unicode/utf16"
 
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/money"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 )
 
 // sgt is Singapore time, fixed +08:00 for the same reason as review's (no tzdata needed).
 var sgt = time.FixedZone("SGT", 8*60*60)
-
-// formatAmount renders integer cents, e.g. 1230 SGD as "$12.30" and 1230 USD as "USD 12.30".
-func formatAmount(cents int64, currency string) string {
-	sign := ""
-	if cents < 0 {
-		sign = "-"
-		cents = -cents
-	}
-
-	wholePart := cents / 100
-	fractionalPart := cents % 100
-	formattedAmount := fmt.Sprintf("%d.%02d", wholePart, fractionalPart)
-
-	if currency == "SGD" {
-		formattedAmount = sign + "$" + formattedAmount
-	} else {
-		formattedAmount = sign + currency + " " + formattedAmount
-	}
-
-	return formattedAmount
-}
 
 // formatWhen renders a UTC timestamp in SGT, e.g. "Fri 20 Nov, 12:00".
 func formatWhen(t time.Time) string {
@@ -79,7 +59,7 @@ func formatCard(txn db.GetTransactionForReviewRow) string {
 	} else if txn.MerchantRaw.Valid {
 		merchant = txn.MerchantRaw.String
 	}
-	amount := formatAmount(txn.AmountCents, txn.Currency)
+	amount := money.Format(txn.AmountCents, txn.Currency)
 	if txn.Direction == "inflow" {
 		amount = "+" + amount
 	}
@@ -141,10 +121,10 @@ func formatSpending(r review.SpendingReport) string {
 	lines := []string{"<b>Spending, " + html.EscapeString(r.Period.Label) + "</b>"}
 
 	if len(r.Totals) == 0 {
-		lines = append(lines, formatAmount(0, "SGD"))
+		lines = append(lines, money.Format(0, "SGD"))
 	}
 	for _, t := range r.Totals {
-		lines = append(lines, formatAmount(t.TotalCents, t.Currency))
+		lines = append(lines, money.Format(t.TotalCents, t.Currency))
 	}
 
 	if len(r.ByCategory) > 0 {
@@ -154,7 +134,7 @@ func formatSpending(r review.SpendingReport) string {
 			if c.Category.Valid {
 				name = c.Category.String
 			}
-			lines = append(lines, fmt.Sprintf("%s %s (%d)", html.EscapeString(name), formatAmount(c.TotalCents, c.Currency), c.TxnCount))
+			lines = append(lines, fmt.Sprintf("%s %s (%d)", html.EscapeString(name), money.Format(c.TotalCents, c.Currency), c.TxnCount))
 		}
 	}
 
@@ -184,7 +164,7 @@ func formatTotal(f review.Filter, rows []db.SpendingTotalRow) string {
 		if r.TxnCount == 1 {
 			noun = "transaction"
 		}
-		lines = append(lines, fmt.Sprintf("%s across %d %s", formatAmount(r.TotalCents, r.Currency), r.TxnCount, noun))
+		lines = append(lines, fmt.Sprintf("%s across %d %s", money.Format(r.TotalCents, r.Currency), r.TxnCount, noun))
 	}
 
 	return strings.Join(lines, "\n")
@@ -210,7 +190,7 @@ func formatTop(f review.Filter, highest bool, rows []db.TopTransactionsRow) stri
 		if r.Merchant.Valid {
 			merchant = r.Merchant.String
 		}
-		lines = append(lines, r.OccurredAt.In(sgt).Format("2 Jan")+"  "+html.EscapeString(merchant)+"  "+formatAmount(r.AmountCents, r.Currency))
+		lines = append(lines, r.OccurredAt.In(sgt).Format("2 Jan")+"  "+html.EscapeString(merchant)+"  "+money.Format(r.AmountCents, r.Currency))
 	}
 
 	return strings.Join(lines, "\n")
@@ -250,7 +230,7 @@ func formatList(f review.Filter, rows []db.ListTransactionsRow, totals []db.Spen
 	amounts := []string{}
 	for _, t := range totals {
 		count += t.TxnCount
-		amounts = append(amounts, formatAmount(t.TotalCents, t.Currency))
+		amounts = append(amounts, money.Format(t.TotalCents, t.Currency))
 	}
 	count = max(count, int64(len(rows))) // a row written between the two queries
 
@@ -281,7 +261,7 @@ func formatList(f review.Filter, rows []db.ListTransactionsRow, totals []db.Spen
 		if r.Merchant.Valid {
 			merchant = r.Merchant.String
 		}
-		amount := formatAmount(r.AmountCents, r.Currency)
+		amount := money.Format(r.AmountCents, r.Currency)
 		if r.Direction == "inflow" {
 			amount = "+" + amount
 		}

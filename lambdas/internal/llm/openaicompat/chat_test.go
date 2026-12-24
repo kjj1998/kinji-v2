@@ -24,6 +24,7 @@ var chatRequest = llm.ChatRequest{
 		{Role: llm.RoleAssistant, Text: "Let me look.", ToolCalls: []llm.ToolCall{
 			{ID: "call_1", Name: "spending_total", Arguments: `{"category":"Food"}`},
 			{ID: "call_2", Name: "income_total", Arguments: ""},
+			{ID: "call_3", Name: "income_total", Arguments: "{bad"},
 		}},
 		{Role: llm.RoleTool, ToolCallID: "call_1", Text: resultMarker},
 		{Role: llm.RoleTool, ToolCallID: "call_2", Text: "nothing"},
@@ -64,7 +65,8 @@ func TestChatRequestShape(t *testing.T) {
 			{"role": "user", "content": "SECRET-QUESTION"},
 			{"role": "assistant", "content": "Let me look.", "tool_calls": [
 				{"id": "call_1", "type": "function", "function": {"name": "spending_total", "arguments": "{\"category\":\"Food\"}"}},
-				{"id": "call_2", "type": "function", "function": {"name": "income_total", "arguments": "{}"}}
+				{"id": "call_2", "type": "function", "function": {"name": "income_total", "arguments": "{}"}},
+				{"id": "call_3", "type": "function", "function": {"name": "income_total", "arguments": "{}"}}
 			]},
 			{"role": "tool", "tool_call_id": "call_1", "content": "SECRET-RESULT"},
 			{"role": "tool", "tool_call_id": "call_2", "content": "nothing"}

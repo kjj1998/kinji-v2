@@ -110,25 +110,34 @@ WHERE type = 'expense'
 ORDER BY name;
 
 -- SpendingBreakdown is spending per category or per merchant, under SpendingTotal's rules. An
--- empty group_name is payments without a merchant. group_count is how many groups there are in
--- all, since only the first 20 are returned.
+-- empty group_name is payments without a merchant. At most 20 rows, shared between currencies from
+-- the biggest down, so a trip can't push out the rest; group_count is how many there are in all.
 -- name: SpendingBreakdown :many
-SELECT COALESCE(CASE WHEN sqlc.arg(group_by)::text = 'category' THEN t.category ELSE t.merchant END, '')::text AS group_name,
-       t.currency,
-       SUM(CASE t.direction WHEN 'outflow' THEN t.amount_cents
-                            ELSE -t.amount_cents END)::bigint AS total_cents,
-       count(*) AS txn_count,
-       count(*) OVER () AS group_count
-FROM transactions t
-JOIN categories c ON c.name = t.category AND c.type = 'expense'
-WHERE t.user_id = sqlc.arg(user_id)
-    AND t.occurred_at >= sqlc.arg(start_at)
-    AND t.occurred_at <  sqlc.arg(end_at)
-    AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
-    AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
-GROUP BY 1, t.currency
-ORDER BY t.currency, total_cents DESC, group_name
-LIMIT 20;
+WITH sums AS (
+    SELECT COALESCE(CASE WHEN sqlc.arg(group_by)::text = 'category' THEN t.category ELSE t.merchant END, '')::text AS group_name,
+           t.currency,
+           SUM(CASE t.direction WHEN 'outflow' THEN t.amount_cents
+                                ELSE -t.amount_cents END)::bigint AS total_cents,
+           count(*) AS txn_count
+    FROM transactions t
+    JOIN categories c ON c.name = t.category AND c.type = 'expense'
+    WHERE t.user_id = sqlc.arg(user_id)
+        AND t.occurred_at >= sqlc.arg(start_at)
+        AND t.occurred_at <  sqlc.arg(end_at)
+        AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
+        AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
+    GROUP BY 1, t.currency
+), ranked AS (
+    SELECT group_name, currency, total_cents, txn_count,
+           count(*) OVER () AS group_count,
+           row_number() OVER (PARTITION BY currency ORDER BY total_cents DESC, group_name) AS place
+    FROM sums
+    ORDER BY place, currency
+    LIMIT 20
+)
+SELECT group_name, currency, total_cents, txn_count, group_count
+FROM ranked
+ORDER BY currency, place;
 
 -- CompareSpending is spending in two periods, per currency, with the change from the earlier to the
 -- later one. has_percent is false when there is nothing to take a percentage of.

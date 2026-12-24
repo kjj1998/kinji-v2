@@ -32,6 +32,15 @@
 - **SQL gets permanent Go tests** on a throwaway Postgres, logged in with only `review_bot`'s permissions, and CI runs them. Until now the bot's SQL was only tested through the web app.
 - **A failed alert is retried after 6 minutes instead of 1,** because the queue's wait must follow the longer Lambda timeout.
 
+## Changed after the Task 3 review
+
+- **Every number is checked, not only amounts.** "You spent 500 on food" got through when only `$` and `%` counted. Now any number must come from the results or the user's questions, including remembered ones.
+- **A sentence with a link is dropped,** unless it is a merchant's name or the user's own words.
+- **A reply on the last call counts even beside a search,** which could no longer run.
+- **A breakdown's 20 rows are shared between currencies,** so a trip can't push out Singapore dollars.
+- **"My last 5" with no dates searches the past 12 months,** not this month.
+- **Left for the eval:** a money question answered without any search. Cases 1 to 25 fail if that happens.
+
 ## Review Focus
 
 1. **Telegram sends the same question twice while the first is still running:** one answer. Pinned in Task 5.
@@ -238,7 +247,7 @@ type IncomeResult    struct { Period review.Period; Rows []db.IncomeTotalRow }
 | Sentence | Result |
 |---|---|
 | `Yes, $84.20 more (26%).` | true |
-| `You spent $412.30 across 18 transactions on 3 Dec 2026.` | true (counts and dates aren't checked) |
+| `You spent $412.30 across 18 transactions on 3 Dec 2026.` | true when the results have that count and date |
 | `About $84 more.` / `$84.21` / `$3k` / `84.20 dollars more, or 27 percent` | false |
 | `USD 4.36` / `$4.36` | true / false (currency matters) |
 | `$1,412.30` when a result holds $1412.30 | true |

@@ -2,6 +2,7 @@ package openaicompat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/kjj1998/kinji-v2/lambdas/internal/llm"
@@ -64,7 +65,8 @@ func (c *Client) Chat(ctx context.Context, req llm.ChatRequest) (llm.ChatReply, 
 }
 
 // assistantMessage is one of the model's own earlier turns. Text is left out when there is none,
-// and a call without arguments gets "{}", since both must be valid when sent back.
+// and arguments that aren't valid JSON become "{}": a provider may reject the whole request over
+// either, and the model is told about its mistake in the tool message.
 func assistantMessage(m llm.Message) openai.ChatCompletionMessageParamUnion {
 	var out openai.ChatCompletionAssistantMessageParam
 	if m.Text != "" {
@@ -72,7 +74,7 @@ func assistantMessage(m llm.Message) openai.ChatCompletionMessageParamUnion {
 	}
 	for _, call := range m.ToolCalls {
 		arguments := call.Arguments
-		if arguments == "" {
+		if !json.Valid([]byte(arguments)) {
 			arguments = "{}"
 		}
 		out.ToolCalls = append(out.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{

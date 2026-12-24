@@ -126,8 +126,10 @@ header**, from database rows. A simple question gets the block alone.
 
 The same split as enrich: the LLM writes, Go verifies.
 
-- Every amount and percentage in the sentence must appear in a result from this question. If one
-  doesn't, Go drops the sentence and sends the blocks alone.
+- Every number in the sentence must appear in a result from this question or in the user's own
+  questions, and amounts and percentages must match exactly. If one doesn't, Go drops the sentence
+  and sends the blocks alone. A sentence with a link is dropped too, unless the link is a
+  merchant's name or came from the user.
 - This catches invented numbers, not a real number described wrongly ("Food" for a Transport
   total). That is why any reply that uses a result **always shows at least one block**. If the
   model names none, Go shows the last result.
