@@ -35,6 +35,7 @@ why, what was rejected, and what is still open. Update it when a decision change
   cmd/enrich    SQS consumer
   cmd/sweeper   re-queues stuck events
   cmd/bot       Telegram review bot webhook
+  cmd/eval-bot  scores the bot's assistant on fixed questions, by hand (paid LLM calls)
   cmd/mint-token  CLI that creates a user and prints an ingest token (first user and fallback; Settings does it otherwise)
   internal/     sqlc-generated DB code, event types, LLM client, shared logic
 /db/migrations  SQL migrations: the single source of truth for the schema
@@ -102,6 +103,21 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o b
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/enrich/bootstrap ./cmd/enrich
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/sweeper/bootstrap ./cmd/sweeper
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/bot/bootstrap ./cmd/bot
+```
+
+```sh
+bash scripts/with-db.sh go test ./internal/dbtest/   # the bot's SQL on a throwaway Postgres (Docker + goose)
+```
+
+The bot eval asks the assistant 30 fixed questions, 3 times each, with the real model and invented
+data. Run it after changing the assistant's instructions, tools or model. It makes about 200 paid LLM
+calls, so it isn't in CI; results go to `lambdas/build/eval-bot.json`. `-case 14` runs one question,
+`-model <id>` tries another model:
+
+```sh
+read -s LLM_API_KEY && export LLM_API_KEY
+bash scripts/with-db.sh go run ./cmd/eval-bot
+unset LLM_API_KEY
 ```
 
 Each Lambda builds to its own folder, `lambdas/build/<name>/bootstrap` (swap `ingest` for the

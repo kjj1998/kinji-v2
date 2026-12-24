@@ -251,8 +251,9 @@ func conversation(q Question) []llm.Message {
 	for i, turn := range q.History {
 		messages = append(messages, asked(turn.Question))
 
-		show := []int{}
+		show, sent := []int{}, "Sent."
 		if len(turn.Searches) > 0 {
+			sent = "Sent, with the figures under it."
 			var calls []llm.ToolCall
 			for j, s := range turn.Searches {
 				calls = append(calls, llm.ToolCall{ID: fmt.Sprintf("past_%d_%d", i+1, j+1), Name: s.Tool, Arguments: string(s.Args)})
@@ -260,7 +261,7 @@ func conversation(q Question) []llm.Message {
 			}
 			messages = append(messages, llm.Message{Role: llm.RoleAssistant, ToolCalls: calls})
 			for _, c := range calls {
-				messages = append(messages, llm.Message{Role: llm.RoleTool, ToolCallID: c.ID, Text: "The figures aren't kept. Search again if you need them."})
+				messages = append(messages, llm.Message{Role: llm.RoleTool, ToolCallID: c.ID, Text: "Found, and shown to the user."})
 			}
 		}
 
@@ -268,7 +269,7 @@ func conversation(q Question) []llm.Message {
 		id := fmt.Sprintf("past_%d_reply", i+1)
 		messages = append(messages,
 			llm.Message{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{{ID: id, Name: toolReply, Arguments: string(args)}}},
-			llm.Message{Role: llm.RoleTool, ToolCallID: id, Text: "Sent."})
+			llm.Message{Role: llm.RoleTool, ToolCallID: id, Text: sent})
 	}
 	return append(messages, asked(q.Text))
 }

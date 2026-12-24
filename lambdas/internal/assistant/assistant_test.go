@@ -308,6 +308,12 @@ func TestHistory(t *testing.T) {
 	if !strings.Contains(req.Messages[0].Text, "hello") || !strings.Contains(req.Messages[1].ToolCalls[0].Arguments, "Ask me about your spending.") {
 		t.Error("the first turn is missing its question or reply")
 	}
+	// The model must not think an earlier answer failed: it then apologises for it.
+	for _, m := range req.Messages {
+		if m.Role == llm.RoleTool && !strings.Contains(m.Text, "shown to the user") && !strings.Contains(m.Text, "Sent") {
+			t.Errorf("tool message %q doesn't say the answer was delivered", m.Text)
+		}
+	}
 	if c := req.Messages[4].ToolCalls; len(c) != 2 || c[0].Name != "spending_total" || c[0].Arguments != totalArgs {
 		t.Errorf("remembered searches = %+v", c)
 	}

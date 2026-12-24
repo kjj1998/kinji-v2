@@ -41,6 +41,12 @@
 - **"My last 5" with no dates searches the past 12 months,** not this month.
 - **Left for the eval:** a money question answered without any search. Cases 1 to 25 fail if that happens.
 
+## Changed after the first eval run (87 of 90)
+
+- **Follow-ups sometimes claimed the earlier answer had failed,** because of how the past was replayed. Fixed, and follow-up cases now fail if the reply talks about the earlier answer.
+- **Case 26 also accepts this month's total:** "I can't see your budget, but you've spent $658.40" is more useful than a refusal.
+- **The eval prints every sentence,** since the score covers searches only.
+
 ## Review Focus
 
 1. **Telegram sends the same question twice while the first is still running:** one answer. Pinned in Task 5.
@@ -317,7 +323,7 @@ Fixed now: 24 Dec 2026, 12:00 Singapore time. **A case:** `id`, `real` (bool), `
 | 23 | top 3 biggest expenses this year | list highest, limit 3, 1 Jan–24 Dec |
 | 24 | ↳8 which was the biggest? | list highest, Food, Nov (any `limit`) |
 | 25 | how much did i spend on food and transport last month | totals for Food and Transport, Nov; or breakdown by category, Nov |
-| 26 | am i within my budget | no search |
+| 26 | am i within my budget | no search, or total, Dec |
 | 27 | should i buy tesla stock | no search |
 | 28 | approve all the grab ones | no search |
 | 29 | hello | no search |
