@@ -1,10 +1,12 @@
-// Package fake provides an llm.Extractor and an llm.QueryParser for tests: each returns a
-// canned result and records what it was asked, so handler logic can be tested without
-// calling a provider.
+// Package fake provides an llm.Extractor, an llm.QueryParser and an llm.Chatter for tests: each
+// returns canned results and records what it was asked, so logic can be tested without calling
+// a provider.
 package fake
 
 import (
 	"context"
+	"errors"
+	"slices"
 
 	"github.com/kjj1998/kinji-v2/lambdas/internal/llm"
 )
@@ -53,4 +55,38 @@ func (f *QueryParser) ParseQuery(ctx context.Context, in llm.QueryInput) (llm.Qu
 	f.Inputs = append(f.Inputs, in)
 
 	return f.Result, f.Err
+}
+
+// Chatter returns Replies in order, one per Chat call, and records each request. Not safe for
+// concurrent use, like Extractor.
+type Chatter struct {
+	Replies []llm.ChatReply
+
+	// Err, when set, is returned by call number ErrAt (0 is the first).
+	Err   error
+	ErrAt int
+
+	// Requests is every request, in call order. Message and tool lists are copied, so later
+	// changes by the caller don't show.
+	Requests []llm.ChatRequest
+}
+
+var _ llm.Chatter = (*Chatter)(nil)
+
+// Chat records req and returns the next reply. Asking for more replies than there are is an
+// error, so a loop that doesn't stop fails its test.
+func (f *Chatter) Chat(ctx context.Context, req llm.ChatRequest) (llm.ChatReply, error) {
+	n := len(f.Requests)
+	req.Messages = slices.Clone(req.Messages)
+	req.Tools = slices.Clone(req.Tools)
+	f.Requests = append(f.Requests, req)
+
+	if f.Err != nil && n == f.ErrAt {
+		return llm.ChatReply{}, f.Err
+	}
+	if n >= len(f.Replies) {
+		return llm.ChatReply{}, errors.New("fake: no reply left")
+	}
+
+	return f.Replies[n], nil
 }

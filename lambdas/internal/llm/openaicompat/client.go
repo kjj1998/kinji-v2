@@ -1,7 +1,7 @@
-// Package openaicompat implements llm.Extractor against any OpenAI-compatible Chat Completions
-// endpoint (Anthropic's compatibility layer, OpenAI, Gemini, a self-hosted model), using the
-// official openai-go SDK. Switching provider or model is a Config change. No SDK type leaves
-// this package.
+// Package openaicompat implements llm.Extractor and llm.Chatter against any OpenAI-compatible
+// Chat Completions endpoint (Anthropic's compatibility layer, OpenAI, Gemini, a self-hosted
+// model), using the official openai-go SDK. Switching provider or model is a Config change. No
+// SDK type leaves this package.
 package openaicompat
 
 import (
@@ -119,11 +119,41 @@ func (c *Client) ParseQuery(ctx context.Context, in llm.QueryInput) (llm.QuerySp
 	return spec, nil
 }
 
-// complete runs one strict structured-output call and decodes the reply into out. Shared by
-// Extract and ParseQuery so the error rules live in one place.
+// send runs one request with the client's model and token limit, and checks the reply is whole:
+// at least one choice, not cut off, not refused. Shared by every call so the error rules live in
+// one place.
+func (c *Client) send(ctx context.Context, request openai.ChatCompletionNewParams) (*openai.ChatCompletion, error) {
+	request.Model = openai.ChatModel(c.model)
+	request.MaxCompletionTokens = openai.Int(c.maxTokens)
+
+	resp, err := c.api.Chat.Completions.New(ctx, request)
+	if err != nil {
+		if apiErr, ok := errors.AsType[*openai.Error](err); ok {
+			// Status only: apiErr.Error() includes the provider's response body.
+			return nil, fmt.Errorf("openaicompat: status %d", apiErr.StatusCode)
+		}
+		// Transport errors (timeout, DNS, cancelled ctx) hold no response text.
+		return nil, fmt.Errorf("openaicompat: %w", err)
+	}
+
+	if len(resp.Choices) == 0 {
+		return nil, errors.New("openaicompat: no choices in reply")
+	}
+	if resp.Choices[0].FinishReason == "length" {
+		return nil, errors.New("openaicompat: reply cut off at max tokens")
+	}
+	// OpenAI-native endpoints report refusals in their own field.
+	if resp.Choices[0].Message.Refusal != "" {
+		return nil, errors.New("openaicompat: model refused")
+	}
+
+	return resp, nil
+}
+
+// complete runs one strict structured-output call and decodes the reply into out, for Extract
+// and ParseQuery.
 func (c *Client) complete(ctx context.Context, system, user, schemaName string, schema map[string]any, out any) error {
 	request := openai.ChatCompletionNewParams{
-		Model: openai.ChatModel(c.model),
 		Messages: []openai.ChatCompletionMessageParamUnion{
 			openai.SystemMessage(system),
 			openai.UserMessage(user),
@@ -137,36 +167,19 @@ func (c *Client) complete(ctx context.Context, system, user, schemaName string, 
 				},
 			},
 		},
-		MaxCompletionTokens: openai.Int(c.maxTokens),
 	}
 
-	resp, err := c.api.Chat.Completions.New(ctx, request)
+	resp, err := c.send(ctx, request)
 	if err != nil {
-		if apiErr, ok := errors.AsType[*openai.Error](err); ok {
-			// Status only: apiErr.Error() includes the provider's response body.
-			return fmt.Errorf("openaicompat: status %d", apiErr.StatusCode)
-		}
-		// Transport errors (timeout, DNS, cancelled ctx) hold no response text.
-		return fmt.Errorf("openaicompat: %w", err)
+		return err
 	}
 
-	if len(resp.Choices) == 0 {
-		return errors.New("openaicompat: no choices in reply")
-	}
-	choice := resp.Choices[0]
-
-	if choice.FinishReason == "length" {
-		return errors.New("openaicompat: reply cut off at max tokens")
-	}
-	// OpenAI-native endpoints report refusals in their own field.
-	if choice.Message.Refusal != "" {
-		return errors.New("openaicompat: model refused")
-	}
-	if choice.Message.Content == "" {
+	content := resp.Choices[0].Message.Content
+	if content == "" {
 		return errors.New("openaicompat: empty reply")
 	}
 
-	dec := json.NewDecoder(strings.NewReader(choice.Message.Content))
+	dec := json.NewDecoder(strings.NewReader(content))
 	// Strict mode should prevent extra fields; this catches a provider that doesn't enforce it.
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(out); err != nil {
