@@ -51,6 +51,25 @@
 	font-weight: 600;
 }
 
+/* How many payments wait for review, on the Review link. */
+.kinji-count {
+	float: right;
+	min-width: 22px;
+	padding: 0 7px;
+	border-radius: 11px;
+	background: #d7003a; /* tokens.beni */
+	color: #ffffff;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 22px;
+	text-align: center;
+}
+
+.kinji-review-card:focus-visible {
+	outline: 2px solid #7a5b00; /* tokens.goldText */
+	outline-offset: 2px;
+}
+
 /* iPhone Safari zooms the page when a focused field's text is under 16px. Below 960px (md). */
 @media (max-width: 59.99em) {
 	.mantine-Input-input {

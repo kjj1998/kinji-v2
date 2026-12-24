@@ -16,3 +16,14 @@ export function safeRedirect(target: string | undefined): string {
 	if (url.origin !== BASE || url.pathname === "/login") return "/";
 	return url.pathname + url.search + url.hash;
 }
+
+// The page a server function was called from, as a path on this site. The browser says so in the
+// Referer header, which can be missing or point elsewhere: then it's the start page.
+export function returnPath(
+	referer: string | null,
+	host: string | null,
+): string {
+	if (!referer || !URL.canParse(referer)) return "/";
+	const url = new URL(referer);
+	return url.host === host ? safeRedirect(url.pathname + url.search) : "/";
+}

@@ -10,6 +10,7 @@ import {
 import { KinjiMark } from "../components/KinjiMark";
 import { LoadError } from "../components/LoadError";
 import { authClient } from "../lib/auth-client";
+import { getReviewCount } from "../server/review";
 import { getSessionUser } from "../server/session";
 import { tokens } from "../theme";
 
@@ -23,6 +24,8 @@ export const Route = createFileRoute("/_authed")({
 		}
 		return { user };
 	},
+	// Runs again on every navigation and after every change, so the count stays right.
+	loader: () => getReviewCount(),
 	component: AuthedLayout,
 	// The session lookup itself can fail, e.g. when the database is down.
 	errorComponent: LoadError,
@@ -37,6 +40,8 @@ const links = [
 
 function AuthedLayout() {
 	const { user } = Route.useRouteContext();
+	// null when it couldn't be loaded.
+	const waiting = Route.useLoaderData() ?? 0;
 	const router = useRouter();
 	const [opened, { toggle, close }] = useDisclosure(false);
 
@@ -77,8 +82,16 @@ function AuthedLayout() {
 							className="kinji-nav"
 							activeOptions={{ exact: l.to === "/" }}
 							onClick={close}
+							aria-label={
+								l.to === "/review" && waiting > 0
+									? `Review, ${waiting} waiting`
+									: undefined
+							}
 						>
 							{l.label}
+							{l.to === "/review" && waiting > 0 && (
+								<span className="kinji-count">{waiting}</span>
+							)}
 						</Link>
 					))}
 				</Stack>

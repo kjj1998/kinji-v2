@@ -6,7 +6,6 @@ import {
 	Fieldset,
 	Group,
 	Input,
-	Modal,
 	SegmentedControl,
 	Select,
 	Stack,
@@ -14,10 +13,10 @@ import {
 	Textarea,
 	TextInput,
 } from "@mantine/core";
+import { useBlocker } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
 	type FormEvent,
-	type ReactNode,
 	type RefObject,
 	useEffect,
 	useRef,
@@ -45,6 +44,7 @@ import {
 	saveTransaction,
 } from "../server/transactions";
 import { tokens } from "../theme";
+import { Confirm, useOncePerEvent } from "./Confirm";
 
 export type DrawerMode =
 	| { kind: "edit"; row: TransactionRow }
@@ -100,6 +100,19 @@ export function TransactionDrawer({
 		});
 	}
 
+	// Back or Forward with unsaved edits stays here and asks. Only those: the drawer covers the links,
+	// and the pushes made while it's open are ours (to login, or to an added row's month).
+	// Leaving the site or reloading gets the browser's own question.
+	useBlocker({
+		disabled: !opened,
+		shouldBlockFn: ({ action }) => {
+			if (action === "PUSH" || action === "REPLACE") return false;
+			if (status.current === "changed" && !confirming) setConfirming("discard");
+			return status.current !== "clean";
+		},
+		enableBeforeUnload: () => status.current !== "clean",
+	});
+
 	const cancelConfirm = () => oncePerEvent(() => setConfirming(null));
 
 	return (
@@ -139,18 +152,6 @@ export function TransactionDrawer({
 }
 
 type Confirming = "discard" | "delete" | null;
-
-// The drawer and the dialogs each listen for Escape on the window, so one key press reaches them
-// all: the one that opens a dialog would also close it. Runs only the first action per event.
-function useOncePerEvent() {
-	const last = useRef<Event>(undefined);
-	return (action: () => void) => {
-		const event = window.event;
-		if (event && event === last.current) return;
-		last.current = event;
-		action();
-	};
-}
 
 type FormStatus = "clean" | "changed" | "busy";
 
@@ -348,7 +349,7 @@ function DrawerForm({
 					</Alert>
 				)}
 				{/* Locked while saving: anything typed then would be lost when the drawer closes. */}
-				<Fieldset variant="unstyled" disabled={pending !== null}>
+				<Fieldset variant="unstyled" disabled={pending !== null} mx={0}>
 					<Stack gap="md">
 						<TextInput
 							label="Merchant"
@@ -488,49 +489,5 @@ function Details({ row }: { row: TransactionRow }) {
 					),
 			)}
 		</Stack>
-	);
-}
-
-interface ConfirmProps {
-	opened: boolean;
-	title: string;
-	action: string;
-	cancel: string;
-	onCancel: () => void;
-	onConfirm: () => void;
-	children?: ReactNode;
-}
-
-function Confirm({
-	opened,
-	title,
-	action,
-	cancel,
-	onCancel,
-	onConfirm,
-	children,
-}: ConfirmProps) {
-	return (
-		<Modal
-			opened={opened}
-			onClose={onCancel}
-			title={title}
-			centered
-			size="sm"
-			zIndex={300}
-			withCloseButton={false}
-			styles={{ title: { fontWeight: 700 } }}
-		>
-			{children && <Text mb="lg">{children}</Text>}
-			<Group justify="flex-end">
-				<Button variant="default" onClick={onCancel} data-autofocus>
-					{cancel}
-				</Button>
-				{/* White on beni: the theme's indigo button text is for gold. */}
-				<Button color="beni.6" c="white" onClick={onConfirm}>
-					{action}
-				</Button>
-			</Group>
-		</Modal>
 	);
 }
