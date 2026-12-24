@@ -29,13 +29,17 @@ test("work gets the session's user id", async () =>
 test("signed out: goes to login and back, and never runs the work", async () => {
 	const work = vi.fn();
 	const error = await caught(
-		runAsUser(async () => {
-			throw new UnauthorizedError();
-		}, work),
+		runAsUser(
+			async () => {
+				throw new UnauthorizedError();
+			},
+			work,
+			() => "/review",
+		),
 	);
 	expect(isRedirect(error)).toBe(true);
 	expect(error).toMatchObject({
-		options: { to: "/login", search: { redirect: "/transactions" } },
+		options: { to: "/login", search: { redirect: "/review" } },
 	});
 	expect(work).not.toHaveBeenCalled();
 	expect(log).not.toHaveBeenCalled();

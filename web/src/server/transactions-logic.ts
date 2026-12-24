@@ -59,7 +59,7 @@ const MAX_FILTER_LENGTH = 200;
 
 // --- Input checks. The types above describe what our page sends; these check what arrived. ---
 
-function fields(raw: unknown): Record<string, unknown> {
+export function fields(raw: unknown): Record<string, unknown> {
 	return typeof raw === "object" && raw !== null ? { ...raw } : {};
 }
 
@@ -168,15 +168,19 @@ export async function createFromForm(
 	}));
 }
 
-// The category can be deleted or renamed while the drawer is open. It is the only foreign key
-// here that user input reaches.
+// A category can be deleted or renamed after the page listed it. It is the only foreign key that
+// user input reaches.
+export function isMissingCategory(e: unknown): boolean {
+	return e instanceof Error && "code" in e && e.code === "23503";
+}
+
 async function orMissingCategory<T>(
 	write: () => Promise<T>,
 ): Promise<T | Invalid> {
 	try {
 		return await write();
 	} catch (e) {
-		if (e instanceof Error && "code" in e && e.code === "23503")
+		if (isMissingCategory(e))
 			return { result: "invalid", errors: { category: "Pick a category" } };
 		throw e;
 	}

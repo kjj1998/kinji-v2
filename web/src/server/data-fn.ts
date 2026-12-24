@@ -9,9 +9,11 @@ import { UnauthorizedError } from "./session";
 export const DATABASE_ERROR =
 	"Couldn't reach the database. Try again in a minute.";
 
+// returnTo: where login should lead back to. Only called when signed out.
 export async function runAsUser<T>(
 	getUserId: () => Promise<string>,
 	work: (userId: string) => Promise<T>,
+	returnTo: () => string = () => "/",
 ): Promise<T> {
 	try {
 		return await work(await getUserId());
@@ -20,7 +22,7 @@ export async function runAsUser<T>(
 		if (e instanceof UnauthorizedError) {
 			throw redirect({
 				to: "/login",
-				search: { redirect: "/transactions" },
+				search: { redirect: returnTo() },
 			});
 		}
 		console.error(`data: request failed (${describeError(e)})`);

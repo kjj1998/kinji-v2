@@ -1,5 +1,6 @@
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
+import { returnPath } from "../lib/redirect";
 import { getAuth } from "./auth";
 
 export class UnauthorizedError extends Error {
@@ -30,6 +31,12 @@ const currentSession = createServerOnlyFn(() =>
 export const requireSessionUserId = createServerOnlyFn(
 	(): Promise<string> => requireUserId(currentSession),
 );
+
+// Where login should lead back to when a server function finds the session gone.
+export const currentPage = createServerOnlyFn((): string => {
+	const { headers } = getRequest();
+	return returnPath(headers.get("referer"), headers.get("host"));
+});
 
 // For route guards and the login page: who is signed in, or null.
 export const getSessionUserId = createServerFn({ method: "GET" }).handler(
