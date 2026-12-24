@@ -37,15 +37,26 @@ function Dashboard() {
 	const deps = Route.useLoaderDeps();
 	useEffect(() => kept.shown(JSON.stringify(deps), data));
 	const navigate = Route.useNavigate();
-	const loading = useRouterState({ select: (s) => s.isLoading });
-	const { headline, uncategorized } = data;
+	const changing = useRouterState({ select: (s) => s.isLoading });
+	// Also refetched in the background, e.g. on coming back from Review.
+	const refetching = Route.useMatch({ select: (m) => Boolean(m.isFetching) });
+	const loading = changing || refetching;
+	const dim = { opacity: loading ? 0.6 : 1, transition: "opacity 120ms" };
+	// The month just picked, while its numbers load.
+	const picked = useRouterState({
+		select: ({ location }) =>
+			location.pathname === "/"
+				? parseMonth((location.search as { month?: unknown }).month)
+				: null,
+	});
+	const { headline } = data;
 
 	return (
 		<Stack gap="lg">
 			{data.stale && <StaleNotice />}
 
 			<div className={classes.top}>
-				<div>
+				<div aria-live="polite" aria-busy={loading} style={dim}>
 					<h1 className={classes.headline}>
 						{headline.before}
 						{headline.amount && <strong>{headline.amount}</strong>}
@@ -56,20 +67,16 @@ function Dashboard() {
 				<Select
 					aria-label="Month"
 					data={data.months.map((m) => ({ value: m, label: monthLabel(m) }))}
-					value={data.month}
+					value={picked ?? data.month}
 					onChange={(month) => navigate({ search: month ? { month } : {} })}
 					allowDeselect={false}
 					w={{ base: "100%", xs: 180 }}
 				/>
 			</div>
 
-			<Stack
-				gap={12}
-				aria-busy={loading}
-				style={{ opacity: loading ? 0.6 : 1, transition: "opacity 120ms" }}
-			>
+			<Stack gap={12} aria-busy={loading} style={dim}>
 				<StatCards data={data} />
-				{uncategorized > 0 && <NeedCategory count={uncategorized} />}
+				{data.uncategorized > 0 && <NeedCategory data={data} />}
 				<div className={classes.grid}>
 					<div className={classes.gridColumn}>
 						<CategoryBars data={data} />
@@ -88,15 +95,25 @@ function Dashboard() {
 	);
 }
 
-function NeedCategory({ count }: { count: number }) {
-	const text =
-		count === 1
-			? "1 payment needs a category. It isn't counted in any total yet."
-			: `${count} payments need a category. They aren't counted in any total yet.`;
+function NeedCategory({ data }: { data: DashboardPage }) {
+	const one = data.uncategorized === 1;
 	return (
 		<div className={classes.review}>
-			<p>{text}</p>
-			<Link to="/review">{count === 1 ? "Review it" : "Review them"}</Link>
+			<p>
+				<strong>
+					{one
+						? "1 payment needs a category."
+						: `${data.uncategorized} payments need a category.`}
+				</strong>{" "}
+				{one ? "It isn't" : "They aren't"} in the totals above yet.
+			</p>
+			{data.uncategorizedReviewed === 0 ? (
+				<Link to="/review">{one ? "Review it" : "Review them"}</Link>
+			) : (
+				<Link to="/transactions" search={{ month: data.month }}>
+					{one ? "Find it in Transactions" : "Find them in Transactions"}
+				</Link>
+			)}
 		</div>
 	);
 }

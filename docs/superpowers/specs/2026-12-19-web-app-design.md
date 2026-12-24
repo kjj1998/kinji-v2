@@ -120,7 +120,7 @@ cards and card grid, plus a week of day strips. Colours and type are in Look and
 You've spent $1,272.40 in December, across 96 payments.          [ December 2026 ▾ ]
 $558 less than by 20 November. Income so far is $5,200.00.
 ┌ Total income ┐┌ Total spent ↓30% ┐┌ Net savings ↑18% ┐┌ Savings rate ┐   (one-line note under each)
-[● 3 payments need a category. They aren't counted in any total yet.   Review them ]  (only when > 0)
+[● 3 payments need a category. They aren't in the totals above yet.   Review them ]  (only when > 0)
 ┌ Spending by category (top 5)   ┐  ┌ Biggest changes vs November (top 3) ┐
 ┌ Monthly trend (6 months)       ┐  ┌ Top merchants (top 5)               ┐
 ┌ This week (day strips)         ┐  ┌ Recent payments (5)                 ┐

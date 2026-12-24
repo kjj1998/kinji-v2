@@ -83,6 +83,13 @@ test("rows: what the dashboard needs, with the category's type", async () => {
 	]);
 });
 
+test("rows: newest first, ties as on the Transactions page", async () => {
+	const ids = [];
+	for (let i = 0; i < 6; i++) ids.push(await seed());
+	const rows = await listDashboardRows(app, me, start, end);
+	expect(rows.map((row) => row.id)).toEqual(ids.sort().reverse());
+});
+
 test("rows: without a category there is no type", async () => {
 	await seed({ category: null });
 	const [row] = await listDashboardRows(app, me, start, end);

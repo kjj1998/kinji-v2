@@ -51,7 +51,7 @@ export async function loadDashboard(
 	return {
 		...dashboard,
 		months: pageMonths([...months, month], current),
-		headline: headline(dashboard, now),
+		headline: headline(dashboard),
 		comparison: comparison(dashboard, now),
 		comparedWith: comparedWith(month, now),
 	};

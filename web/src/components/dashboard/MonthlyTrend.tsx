@@ -12,10 +12,14 @@ export function MonthlyTrend({ data }: { data: Dashboard }) {
 	return (
 		<Panel
 			title="Monthly trend"
-			note={`Total spent, last ${data.trend.length} months`}
+			note={
+				data.isCurrent
+					? `Total spent, last ${data.trend.length} months`
+					: `Total spent, ${data.trend.length} months to ${data.name}`
+			}
 		>
 			{largest <= 0 ? (
-				<p className={classes.empty}>No spending in these months.</p>
+				<p className={classes.empty}>No net SGD spending in these months.</p>
 			) : (
 				<ul className={classes.trend}>
 					{data.trend.map(({ month, cents }) => {
@@ -24,6 +28,10 @@ export function MonthlyTrend({ data }: { data: Dashboard }) {
 						const share = Math.max(0, cents) / largest;
 						return (
 							<li key={month} data-selected={selected || undefined}>
+								<span className={classes.columnMonth}>
+									{monthName(month).slice(0, 3)}
+									{partial && " so far"}
+								</span>
 								<div className={classes.column}>
 									<span>{formatWholeDollars(cents)}</span>
 									<div
@@ -34,10 +42,6 @@ export function MonthlyTrend({ data }: { data: Dashboard }) {
 										}}
 									/>
 								</div>
-								<span className={classes.columnMonth}>
-									{monthName(month).slice(0, 3)}
-									{partial && " so far"}
-								</span>
 							</li>
 						);
 					})}

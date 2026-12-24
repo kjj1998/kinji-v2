@@ -1,5 +1,4 @@
 import type { Dashboard } from "../../lib/dashboard";
-import { monthName } from "../../lib/sgt";
 import { Figures } from "../Figures";
 import classes from "./dashboard.module.css";
 import { Panel, Row } from "./Panel";
@@ -8,7 +7,7 @@ export function RecentPayments({ data }: { data: Dashboard }) {
 	return (
 		<Panel title="Recent payments">
 			{data.recent.length === 0 ? (
-				<p className={classes.empty}>No payments in {monthName(data.month)}.</p>
+				<p className={classes.empty}>No payments in {data.name}.</p>
 			) : (
 				<ul className={classes.list}>
 					{data.recent.map((payment) => (

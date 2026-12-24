@@ -56,13 +56,13 @@ test.each([
 		"You got back $20.00 more than you spent in December.",
 	],
 ])("headline for %s %j", (month, totals, text) => {
-	const h = headline(dashboard(month, totals), now);
+	const h = headline(dashboard(month, totals));
 	expect(h.before + (h.amount ?? "") + h.after).toBe(text);
 });
 
 test("the amount is separate, to set in bold", () =>
 	expect(
-		headline(dashboard("2026-12", { spent: 560, payments: 1 }), now).amount,
+		headline(dashboard("2026-12", { spent: 560, payments: 1 })).amount,
 	).toBe("$5.60"));
 
 const spent = (cents: number, income = 0) => ({
@@ -88,14 +88,9 @@ test.each([
 		"2026-12",
 		spent(10050),
 		spent(10000),
-		"About the same as by 20 November. No income yet.",
+		"$0.50 more than by 20 November. No income yet.",
 	],
-	[
-		"2026-11",
-		spent(10000),
-		spent(10000),
-		"About the same as in October. No income.",
-	],
+	["2026-11", spent(10000), spent(10000), "The same as in October. No income."],
 	["2026-12", spent(10000), {}, "No income yet."],
 ])("comparison for %s %#", (month, current, before, text) =>
 	expect(comparison(dashboard(month, current, before), now)).toBe(text));
@@ -127,7 +122,8 @@ test.each([
 	["2026-12", "2026-12-20T04:00Z", "vs 1–20 Nov"],
 	["2026-12", "2026-12-01T04:00Z", "vs 1 Nov"],
 	["2026-03", "2026-03-31T04:00Z", "vs February"],
-	["2026-01", "2026-12-20T04:00Z", "vs December"],
+	["2026-01", "2026-12-20T04:00Z", "vs December 2025"],
+	["2027-01", "2027-01-31T04:00Z", "vs December"],
 ])("comparedWith(%s) at %s = %s", (month, at, text) =>
 	expect(comparedWith(month, new Date(at))).toBe(text));
 
@@ -135,14 +131,14 @@ test.each([
 	[26490, 16870, "$264.90, up from $168.70"],
 	[41230, 47370, "$412.30, down from $473.70"],
 	[0, 800, "$0.00, down from $8.00"],
-	[6870, 0, "None in 1–20 Nov"],
+	[6870, 0, "$0.00 in 1–20 Nov"],
 ])("changeNote(%i, %i) = %s", (cents, beforeCents, text) =>
 	expect(changeNote({ name: "Food", cents, beforeCents }, "vs 1–20 Nov")).toBe(
 		text,
 	));
 
 test.each([
-	[5, "Food", 2, "5 payments, mostly Food"],
+	[5, "Food", 2, "5 payments, most spent on Food"],
 	[3, "Food", 1, "3 payments, all Food"],
 	[1, "Food", 1, "1 payment, Food"],
 	[2, null, 1, "2 payments"],
@@ -161,12 +157,14 @@ test("dayText is a day of the week panel in words", () => {
 	const mark = { minute: 0, cents: 1, kind: "spent", label: "" } as const;
 	const day = "2026-12-16";
 	expect(dayText({ day, cents: 9000, marks: [mark, mark] })).toBe(
-		"Wed 16 Dec, 2 payments, $90.00",
+		"Wed 16 Dec, 2 payments, $90.00 out",
 	);
 	expect(dayText({ day, cents: 100, marks: [mark] })).toBe(
-		"Wed 16 Dec, 1 payment, $1.00",
+		"Wed 16 Dec, 1 payment, $1.00 out",
 	);
-	expect(dayText({ day, cents: 0, marks: [] })).toBe("Wed 16 Dec, no payments");
+	expect(dayText({ day, cents: 0, marks: [] })).toBe(
+		"Wed 16 Dec, no SGD payments",
+	);
 });
 
 test("noSpending says why a panel is empty", () => {
@@ -175,6 +173,61 @@ test("noSpending says why a panel is empty", () => {
 	);
 	expect(noSpending(dashboard("2026-10", {}))).toBe("No spending in October.");
 	expect(noSpending(dashboard("2026-10", { payments: 2 }))).toBe(
-		"Refunds cancelled out the spending in October.",
+		"No net spending in October.",
 	);
+});
+
+test("a change on the 1st is measured against one day", () =>
+	expect(
+		changeNote({ name: "Food", cents: 1, beforeCents: 0 }, "vs 1 Nov"),
+	).toBe("$0.00 on 1 Nov"));
+
+test("dayText says what waits for review", () => {
+	const mark = { minute: 0, cents: 1, kind: "review", label: "" } as const;
+	expect(dayText({ day: "2026-12-16", cents: 1, marks: [mark] })).toBe(
+		"Wed 16 Dec, 1 payment, $0.01 out, 1 needs review",
+	);
+});
+
+const myr = {
+	currency: "MYR",
+	cents: 4300,
+	payments: 1,
+	mainCategory: "Food",
+	categories: 1,
+};
+
+test.each([
+	["2026-12", { otherCurrencies: [myr] }, "No SGD spending in December yet."],
+	["2026-10", { otherCurrencies: [myr] }, "No SGD spending in October."],
+	["2026-12", { uncategorized: 1 }, "No spending counted in December yet."],
+	[
+		"2025-12",
+		{ otherCurrencies: [myr], uncategorized: 1 },
+		"No SGD spending counted in December 2025.",
+	],
+])("never says nothing was spent when something was: %s %#", (month, has, text) => {
+	const d = { ...dashboard(month, {}), ...has };
+	expect(headline(d).before).toBe(text);
+	expect(noSpending(d)).toBe(text);
+});
+
+test("a past January is compared with the December before it, by year", () =>
+	expect(
+		comparison(dashboard("2026-01", spent(10000), spent(20000)), now),
+	).toBe("$100 less than in December 2025. No income."));
+
+test.each([
+	[127240, 127300, "$0.60 less than by 20 November. No income yet."],
+	[10100, 10000, "$1 more than by 20 November. No income yet."],
+	[10000, 10000, "The same as by 20 November. No income yet."],
+])("small differences: %i against %i", (cents, before, text) =>
+	expect(
+		comparison(dashboard("2026-12", spent(cents), spent(before)), now),
+	).toBe(text));
+
+test("percentages round to the nearest", () => {
+	expect(change(1016, 1000, "up")?.text).toBe("↑ 2%");
+	expect(change(10990, 1000, "up")?.text).toBe("↑ 999%");
+	expect(change(11000, 1000, "up")?.text).toBe("↑ over 999%");
 });

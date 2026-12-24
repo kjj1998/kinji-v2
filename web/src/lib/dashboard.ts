@@ -13,6 +13,7 @@ import {
 	DAY_MS,
 	formatSgt,
 	type Month,
+	monthInSentence,
 	monthRange,
 	sgtDay,
 	sgtTime,
@@ -89,11 +90,15 @@ export interface RecentPayment {
 
 export interface Dashboard {
 	month: Month;
+	// For sentences.
+	name: string;
 	isCurrent: boolean;
 	now: Totals;
 	// The comparison period's.
 	before: Totals;
 	uncategorized: number;
+	// Those of them that Review doesn't list, e.g. approved in Telegram without a category.
+	uncategorizedReviewed: number;
 	otherCurrencies: CurrencySpending[];
 	categories: Ranked[];
 	changes: Change[];
@@ -119,13 +124,18 @@ export function buildDashboard(
 	const sgd = rows.filter((row) => row.currency === "SGD");
 	const current = within(sgd, monthRange(month));
 	const before = within(sgd, comparisonRange(month, now));
+	const uncategorized = all.filter((row) => row.category === null);
 
 	return {
 		month,
+		name: monthInSentence(month, now),
 		isCurrent,
 		now: totals(current),
 		before: totals(before),
-		uncategorized: all.filter((row) => row.category === null).length,
+		uncategorized: uncategorized.length,
+		uncategorizedReviewed: uncategorized.filter(
+			(row) => row.status !== "needs_review",
+		).length,
 		otherCurrencies: otherCurrencies(all),
 		categories: top(spendingBy(current, (row) => row.category)),
 		changes: biggestChanges(current, before),
@@ -263,16 +273,12 @@ function week(sgd: DashboardRow[], last: Date): WeekDay[] {
 function mark(row: DashboardRow): Mark {
 	const time = sgtTime(row.occurredAt);
 	const name = merchantName(row) ?? "Unknown merchant";
+	const review = row.status === "needs_review";
 	return {
 		minute: Number(time.slice(0, 2)) * 60 + Number(time.slice(3)),
 		cents: row.amountCents,
-		kind:
-			row.status === "needs_review"
-				? "review"
-				: row.direction === "inflow"
-					? "in"
-					: "spent",
-		label: `${time} ${name} ${signedAmount(row)}`,
+		kind: review ? "review" : row.direction === "inflow" ? "in" : "spent",
+		label: `${time} ${name} ${signedAmount(row)}${review ? ", needs review" : ""}`,
 	};
 }
 

@@ -6,6 +6,7 @@ import classes from "./dashboard.module.css";
 
 export function StatCards({ data }: { data: DashboardPage }) {
 	const { now, before, comparedWith } = data;
+	const spentChange = change(now.spent, before.spent, "down");
 	return (
 		<dl className={classes.cards}>
 			<Card
@@ -16,8 +17,8 @@ export function StatCards({ data }: { data: DashboardPage }) {
 			<Card
 				label="Total spent"
 				value={formatAmount(now.spent, "SGD")}
-				badge={change(now.spent, before.spent, "down")}
-				note={comparedWith}
+				badge={spentChange}
+				note={spentChange ? comparedWith : "Refunds subtracted"}
 			/>
 			<Card
 				label="Net savings"

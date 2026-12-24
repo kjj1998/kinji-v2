@@ -100,8 +100,17 @@
 	font-size: 15px;
 }
 
+.review::before {
+	content: "";
+	flex: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: var(--mantine-color-beni-6);
+}
+
 .review p {
-	flex: 1 1 240px;
+	flex: 1 1 200px;
 	margin: 0;
 }
 
@@ -158,7 +167,8 @@
 .list {
 	margin: 0;
 	padding: 0;
-	list-style: none;
+	/* Not none: Safari would stop calling it a list. */
+	list-style-type: "";
 }
 
 .amount {
@@ -248,7 +258,8 @@
 	gap: 5px 14px;
 	margin: 0;
 	padding: 0;
-	list-style: none;
+	/* Not none: Safari would stop calling it a list. */
+	list-style-type: "";
 	font-size: 12px;
 	text-align: center;
 	color: var(--mantine-color-tetsukon-6);
@@ -256,6 +267,7 @@
 
 .trend li {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	grid-row: span 2;
 	grid-template-rows: subgrid;
 }
@@ -271,6 +283,15 @@
 	justify-content: flex-end;
 	gap: 4px;
 	border-bottom: 1px solid var(--mantine-color-tetsukon-1);
+}
+
+/* After the month in the markup, so it is read "Jul $1,010". */
+.column {
+	grid-row: 1;
+}
+
+.columnMonth {
+	grid-row: 2;
 }
 
 .columnBar {
@@ -305,23 +326,30 @@
 	border-bottom: 1px solid var(--mantine-color-tetsukon-2);
 }
 
-/* Wider than the mark, so it is easy to point at. */
-.markArea {
-	position: absolute;
-	bottom: 0;
-	display: flex;
-	justify-content: center;
-	align-items: flex-end;
-	width: 14px;
-	height: 100%;
-	margin-left: -7px;
+button.ruler {
+	padding: 0;
+	border-width: 0 0 1px;
+	background: none;
+	cursor: help;
+}
+
+button.ruler:focus-visible {
+	outline: 2px solid var(--mantine-color-kin-8);
+	outline-offset: 2px;
 }
 
 .mark {
+	position: absolute;
+	bottom: 0;
 	width: 4px;
 	min-height: 3px;
+	margin-left: -2px;
 	border-radius: 2px 2px 0 0;
 	box-shadow: 0 0 0 1px #ffffff;
+}
+
+.dayPayment {
+	overflow-wrap: anywhere;
 }
 
 .mark[data-kind="spent"],
@@ -336,7 +364,7 @@
 
 .mark[data-kind="in"],
 .key [data-kind="in"]::before {
-	background: var(--mantine-color-tetsukon-3);
+	background: var(--mantine-color-tetsukon-5);
 }
 
 .hours,
@@ -348,6 +376,20 @@
 
 .hours {
 	justify-content: space-between;
+}
+
+@media (max-width: 30em) {
+	.trend {
+		column-gap: 6px;
+		font-size: 11px;
+	}
+}
+
+/* No room for five. */
+@media (max-width: 24em) {
+	.hours span:nth-child(even) {
+		display: none;
+	}
 }
 
 .key {
@@ -380,5 +422,15 @@
 
 	.grid {
 		grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+	}
+}
+
+/* High-contrast mode drops backgrounds, which is all these are. */
+@media (forced-colors: active) {
+	.bar,
+	.columnBar,
+	.mark,
+	.key span::before {
+		forced-color-adjust: none;
 	}
 }

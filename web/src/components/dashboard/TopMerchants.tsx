@@ -12,7 +12,7 @@ export function TopMerchants({ data }: { data: Dashboard }) {
 				<p className={classes.empty}>
 					{data.categories.length === 0
 						? noSpending(data)
-						: "None of this spending has a merchant name."}
+						: "No named merchants to rank."}
 				</p>
 			) : (
 				<ol className={classes.list}>

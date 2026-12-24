@@ -25,6 +25,6 @@ export async function listDashboardRows(
 		WHERE t.user_id = ${userId}
 		  AND t.occurred_at >= ${start}
 		  AND t.occurred_at < ${end}
-		ORDER BY t.occurred_at DESC, t.id`;
+		ORDER BY t.occurred_at DESC, t.id DESC`;
 	return [...rows];
 }

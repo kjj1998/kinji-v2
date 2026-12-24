@@ -81,6 +81,13 @@ export function monthName(month: Month): string {
 	return MONTHS[splitMonth(month).index] ?? "";
 }
 
+// "December", or "December 2025" when that isn't this year.
+export function monthInSentence(month: Month, now: Date): string {
+	return month.slice(0, 4) === currentMonth(now).slice(0, 4)
+		? monthName(month)
+		: monthLabel(month);
+}
+
 // "20 Dec" from "2026-12-20", with "Sun " in front when asked.
 export function dayLabel(day: string, withWeekday = false): string {
 	const at = new Date(`${day}T00:00:00Z`);

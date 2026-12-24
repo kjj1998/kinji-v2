@@ -90,6 +90,16 @@
 	color: #ffffff;
 }
 
+/* The option reached with the arrow keys: Mantine puts white on gold, which is hard to read. */
+.mantine-Select-option[data-combobox-selected] {
+	color: #1b2340; /* tokens.indigo */
+}
+
+/* Gold is too faint on white to show which field has focus. */
+.mantine-Input-input:focus {
+	border-color: #7a5b00; /* tokens.goldText */
+}
+
 /* iPhone Safari zooms the page when a focused field's text is under 16px. Below 960px (md). */
 @media (max-width: 59.99em) {
 	.mantine-Input-input {

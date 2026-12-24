@@ -33,6 +33,14 @@
 - **Merchants go by the name the Transactions page shows:** the cleaned-up name, else the bank's.
 - **Small text uses ink 2, not the mockup's ink 3**, which is too faint to read at that size.
 
+## Changed after the review (2026-12-24)
+
+- Nothing says "you haven't spent anything" when there are uncounted payments: "No SGD spending in December yet.", "No spending counted in December yet."
+- The notice says "They aren't in the totals above yet", because This week's day totals do include them. It links to Transactions when Review doesn't list one of them.
+- This week: pointing at, tapping or focusing a day lists that day's payments. Single marks were too close together to pick out.
+- "None in" became "$0.00 in", "mostly" became "most spent on", and names have their year when that isn't this one.
+- Not done: the bot still lets you approve a payment without a category; text sizes are in px, so they ignore the browser's font size setting; bars and gold marks are under 3:1 on white (approved palette); a payment dated later this month already counts, as in `/spend`.
+
 ## Review Focus
 
 1. **The first days of a month, and the 29th to 31st:** the comparison covers the right days and never runs into the next month. Pinned in Task 1.

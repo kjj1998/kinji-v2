@@ -2,12 +2,14 @@ import { Tooltip, VisuallyHidden } from "@mantine/core";
 import type { Dashboard, Mark, WeekDay } from "../../lib/dashboard";
 import { dayText } from "../../lib/dashboard-text";
 import { formatAmount } from "../../lib/money";
-import { dayLabel, monthName } from "../../lib/sgt";
+import { dayLabel } from "../../lib/sgt";
 import { Figures } from "../Figures";
 import classes from "./dashboard.module.css";
 import { Panel } from "./Panel";
 
 const DAY_MINUTES = 24 * 60;
+// Payments named when pointing at a day.
+const LISTED = 12;
 const HOURS = ["00", "06", "12", "18", "24"];
 
 export function WeekStrips({ data }: { data: Dashboard }) {
@@ -16,10 +18,8 @@ export function WeekStrips({ data }: { data: Dashboard }) {
 	const has = (kind: Mark["kind"]) => marks.some((mark) => mark.kind === kind);
 	return (
 		<Panel
-			title={
-				data.isCurrent ? "This week" : `Last 7 days of ${monthName(data.month)}`
-			}
-			note="Each mark is a payment, at the time it happened"
+			title={data.isCurrent ? "This week" : `Last 7 days of ${data.name}`}
+			note="Each mark is an SGD payment. Amounts are money out."
 		>
 			<ul className={classes.list}>
 				{data.week.map((day) => (
@@ -45,43 +45,68 @@ export function WeekStrips({ data }: { data: Dashboard }) {
 	);
 }
 
-// Height goes by the square root of the amount, so small payments still show beside a large one.
+// The whole day is one target that lists its payments: marks minutes apart are too close to point
+// at one by one. Height goes by the square root of the amount, so small payments still show beside
+// a large one.
 function Strip({ day, largest }: { day: WeekDay; largest: number }) {
 	// Largest first, so a small payment at the same time is drawn in front.
-	const marks = [...day.marks].sort((a, b) => b.cents - a.cents);
+	const marks = [...day.marks]
+		.sort((a, b) => b.cents - a.cents)
+		.map((mark, i) => (
+			<span
+				// biome-ignore lint/suspicious/noArrayIndexKey: two marks can be identical
+				key={i}
+				className={classes.mark}
+				data-kind={mark.kind}
+				style={{
+					left: `${(mark.minute / DAY_MINUTES) * 100}%`,
+					height: `${Math.sqrt(mark.cents / largest) * 100}%`,
+				}}
+			/>
+		));
 	return (
-		<li>
-			<VisuallyHidden>{dayText(day)}</VisuallyHidden>
-			<div className={classes.strip} aria-hidden>
-				<span className={classes.note}>{dayLabel(day.day, true)}</span>
+		<li className={classes.strip}>
+			<span className={classes.note} aria-hidden>
+				{dayLabel(day.day, true)}
+			</span>
+			{marks.length > 0 ? (
+				<Tooltip
+					label={<DayPayments marks={day.marks} />}
+					events={{ hover: true, focus: true, touch: true }}
+					multiline
+					maw="min(320px, calc(100vw - 32px))"
+				>
+					<button
+						type="button"
+						className={classes.ruler}
+						aria-label={dayText(day)}
+					>
+						{marks}
+					</button>
+				</Tooltip>
+			) : (
 				<div className={classes.ruler}>
-					{marks.map((mark, i) => (
-						<Tooltip
-							// biome-ignore lint/suspicious/noArrayIndexKey: two marks can be identical
-							key={i}
-							label={mark.label}
-							events={{ hover: true, focus: false, touch: true }}
-							withArrow
-						>
-							<span
-								className={classes.markArea}
-								style={{ left: `${(mark.minute / DAY_MINUTES) * 100}%` }}
-							>
-								<span
-									className={classes.mark}
-									data-kind={mark.kind}
-									style={{
-										height: `${Math.sqrt(mark.cents / largest) * 100}%`,
-									}}
-								/>
-							</span>
-						</Tooltip>
-					))}
+					<VisuallyHidden>{dayText(day)}</VisuallyHidden>
 				</div>
-				<span className={classes.amount}>
-					<Figures>{formatAmount(day.cents, "SGD")}</Figures>
-				</span>
-			</div>
+			)}
+			<span className={classes.amount} aria-hidden>
+				<Figures>{formatAmount(day.cents, "SGD")}</Figures>
+			</span>
 		</li>
+	);
+}
+
+function DayPayments({ marks }: { marks: Mark[] }) {
+	const more = marks.length - LISTED;
+	return (
+		<>
+			{marks.slice(0, LISTED).map((mark, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: two marks can be identical
+				<div key={i} className={classes.dayPayment}>
+					{mark.label}
+				</div>
+			))}
+			{more > 0 && <div>and {more} more</div>}
+		</>
 	);
 }

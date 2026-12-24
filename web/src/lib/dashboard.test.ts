@@ -269,7 +269,12 @@ test("week: marks by time of day, totals of money out", () => {
 		day: "2026-12-20",
 		cents: 960,
 		marks: [
-			{ minute: 540, cents: 400, kind: "review", label: "09:00 Shop $4.00" },
+			{
+				minute: 540,
+				cents: 400,
+				kind: "review",
+				label: "09:00 Shop $4.00, needs review",
+			},
 			{ minute: 642, cents: 560, kind: "spent", label: "10:42 Ya Kun $5.60" },
 			{ minute: 660, cents: 1800, kind: "in", label: "11:00 Shop +$18.00" },
 		],
@@ -354,4 +359,83 @@ test("an empty month is zeros and empty lists", () => {
 	expect(d.trend).toHaveLength(6);
 	expect(d.week).toHaveLength(7);
 	expect(JSON.stringify(d)).not.toMatch(/null|NaN/);
+});
+
+// Everything here must stay out of every SGD spending figure.
+test("other currencies, income, transfers and other months stay out of spending", () => {
+	const noise = (month: string) => {
+		const at = `${month}-05T10:00`;
+		return [
+			pay(at, 90000, "Food", { currency: "USD", merchant: "Foreign" }),
+			pay(at, 80000, "Travel", { currency: "USD", merchant: "Foreign" }),
+			pay(at, 70000, "Income", { ...inflow, merchant: "Employer" }),
+			pay(at, 60000, "Transfer", { merchant: "Bank" }),
+		];
+	};
+	const d = buildDashboard(
+		[
+			pay("2026-12-05T10:00", 500, "Food"),
+			pay("2026-11-05T10:00", 300, "Food"),
+			pay("2026-11-06T10:00", 100, "Health"),
+			pay("2026-12-06T10:00", 100, "Health"),
+			...noise("2026-12"),
+			...noise("2026-11"),
+		],
+		"2026-12",
+		now,
+	);
+	expect(d.now.spent).toBe(600);
+	expect(d.before.spent).toBe(400);
+	expect(d.categories).toEqual([
+		{ name: "Food", cents: 500 },
+		{ name: "Health", cents: 100 },
+	]);
+	expect(d.changes).toEqual([{ name: "Food", cents: 500, beforeCents: 300 }]);
+	expect(d.merchants).toEqual([{ name: "Shop", cents: 600 }]);
+	expect(d.trend.slice(-2).map((m) => m.cents)).toEqual([400, 600]);
+	expect(d.recent).toHaveLength(5);
+	expect(d.recent.every((r) => r.when.includes("Dec"))).toBe(true);
+});
+
+test("income or credit paid back is subtracted", () => {
+	const d = buildDashboard(
+		[
+			pay("2026-12-05T10:00", 1000, "Income", inflow),
+			pay("2026-12-05T10:00", 300, "Income"),
+			pay("2026-12-05T10:00", 50, "Credit"),
+		],
+		"2026-12",
+		now,
+	);
+	expect(d.now).toMatchObject({ income: 700, saved: 650 });
+});
+
+test("week: days are Singapore's, and only needs_review waits for review", () => {
+	const d = buildDashboard(
+		[pay("2026-12-19T02:00", 100, "Food", { status: "flagged" })],
+		"2026-12",
+		now,
+	);
+	expect(d.week[5]).toMatchObject({
+		day: "2026-12-19",
+		marks: [{ minute: 120, kind: "spent" }],
+	});
+});
+
+test("counts the uncategorized payments that Review doesn't list", () => {
+	const d = buildDashboard(
+		[
+			pay("2026-12-05T10:00", 1, null, { status: "needs_review" }),
+			pay("2026-12-05T10:00", 1, null),
+		],
+		"2026-12",
+		now,
+	);
+	expect(d.uncategorized).toBe(2);
+	expect(d.uncategorizedReviewed).toBe(1);
+});
+
+test("the month's name has its year when that isn't this one", () => {
+	expect(buildDashboard([], "2026-10", now).name).toBe("October");
+	expect(buildDashboard([], "2025-12", now).name).toBe("December 2025");
 });
