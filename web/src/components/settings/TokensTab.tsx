@@ -18,6 +18,7 @@ import type { TokenRow } from "../../server/db/settings";
 import { createIngestToken, revokeIngestToken } from "../../server/settings";
 import { tokens as colors } from "../../theme";
 import { Confirm } from "../Confirm";
+import { Notice } from "./Notice";
 
 export function TokensTab({ tokens }: { tokens: TokenRow[] }) {
 	const router = useRouter();
@@ -65,11 +66,7 @@ export function TokensTab({ tokens }: { tokens: TokenRow[] }) {
 				</Button>
 			</Group>
 
-			{error && (
-				<Text c={colors.beni} role="alert">
-					{error}
-				</Text>
-			)}
+			<Notice text={error} onDismiss={() => setError(null)} />
 
 			{tokens.length === 0 ? (
 				<Paper p="xl" bg={colors.panel}>

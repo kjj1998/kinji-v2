@@ -19,6 +19,7 @@ import type { CategoryRow } from "../../server/db/transactions";
 import { removeAlias, saveAlias } from "../../server/settings";
 import { tokens as colors } from "../../theme";
 import { Confirm } from "../Confirm";
+import { Notice } from "./Notice";
 
 export function MerchantsTab({
 	aliases,
@@ -69,11 +70,7 @@ export function MerchantsTab({
 				past payments.
 			</Text>
 
-			{error && (
-				<Text c={colors.beni} role="alert">
-					{error}
-				</Text>
-			)}
+			<Notice text={error} onDismiss={() => setError(null)} />
 
 			{aliases.length === 0 ? (
 				<Paper p="xl" bg={colors.panel}>

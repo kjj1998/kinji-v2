@@ -1,14 +1,19 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeEach, expect, test } from "vitest";
+import { FIXED } from "../../lib/category-form";
 import { hashToken } from "../token";
 import { createSql } from "./client";
 import {
+	addCategory,
 	createToken,
 	deleteAlias,
+	deleteCategory,
 	listAliases,
+	listCategorySettings,
 	listTokens,
 	revokeToken,
 	updateAlias,
+	updateCategory,
 } from "./settings";
 
 function requiredUrl(name: string): string {
@@ -50,6 +55,7 @@ async function onlyToken(userId: string) {
 
 beforeEach(async () => {
 	await admin`TRUNCATE users CASCADE`;
+	await admin`DELETE FROM categories WHERE description = 'test'`;
 	me = await createUser("me@example.com");
 	other = await createUser("other@example.com");
 });
@@ -190,4 +196,129 @@ test("alias delete: once, and only this user's", async () => {
 	expect(await deleteAlias(app, me, mine)).toBe("gone");
 	expect(await updateAlias(app, me, mine)).toBe("gone");
 	expect(await alias(other, "KOUFU")).toBeDefined();
+});
+
+// --- Categories. The description 'test' marks the ones to clean up. ---
+
+const pets = { name: "Pets", type: "expense", description: "test" } as const;
+
+const category = async (name: string) =>
+	(await listCategorySettings(app)).find((row) => row.name === name);
+
+// A payment in one category that the AI first put in another.
+async function seedPayment(name: string, guess: string) {
+	const [row] = await admin<{ id: string }[]>`
+		INSERT INTO transactions (user_id, occurred_at, amount_cents, currency, direction, category,
+			llm_category, status, updated_at)
+		VALUES (${me}, now(), 100, 'SGD', 'outflow', ${name}, ${guess}, 'confirmed', '2026-12-01Z')
+		RETURNING id`;
+	if (!row) throw new Error("no payment");
+	return row.id;
+}
+
+test("category add: once, whatever the capitals", async () => {
+	expect(await addCategory(app, pets)).toBe("saved");
+	expect(await addCategory(app, { ...pets, name: "PETS" })).toBe("taken");
+	expect(await addCategory(app, pets)).toBe("taken");
+	expect(await category("Pets")).toEqual({
+		...pets,
+		payments: 0,
+		merchants: 0,
+		guesses: 0,
+	});
+});
+
+test("category counts: a guess counts only where it was corrected", async () => {
+	await addCategory(app, pets);
+	await seedPayment("Pets", "Pets");
+	await seedPayment("Pets", "Food");
+	await seedPayment("Food", "Pets");
+	await seedAlias(me, "VET");
+	await admin`UPDATE merchant_aliases SET category = 'Pets'`;
+	expect(await category("Pets")).toMatchObject({
+		payments: 2,
+		merchants: 1,
+		guesses: 1,
+	});
+});
+
+test("category rename: everything follows, and no payment counts as edited", async () => {
+	await addCategory(app, pets);
+	const id = await seedPayment("Pets", "Pets");
+	await seedAlias(me, "VET");
+	await admin`UPDATE merchant_aliases SET category = 'Pets'`;
+	const renamed = { ...pets, name: "Animals" };
+	expect(await updateCategory(app, pets, renamed)).toBe("saved");
+	const [row] = await admin`
+		SELECT category, llm_category, updated_at FROM transactions WHERE id = ${id}`;
+	expect(row).toEqual({
+		category: "Animals",
+		llm_category: "Animals",
+		updated_at: new Date("2026-12-01Z"),
+	});
+	expect(await alias(me, "VET")).toMatchObject({ category: "Animals" });
+	expect(await category("Pets")).toBeUndefined();
+	// Only the capitals: still the same category.
+	expect(await updateCategory(app, renamed, { ...pets, name: "animals" })).toBe(
+		"saved",
+	);
+});
+
+test("category update: refused when taken, or changed since it was loaded", async () => {
+	await addCategory(app, pets);
+	expect(await updateCategory(app, pets, { ...pets, name: "food" })).toBe(
+		"taken",
+	);
+	const stale = { ...pets, type: "income" } as const;
+	expect(await updateCategory(app, stale, { ...pets, name: "Animals" })).toBe(
+		"changed",
+	);
+	expect(await category("Pets")).toMatchObject(pets);
+});
+
+test("fixed categories: only the description changes", async () => {
+	for (const name of FIXED) {
+		const row = await category(name);
+		if (!row) throw new Error(`no ${name}`);
+		const { type, description } = row;
+		const original = { name, type, description };
+		const other = type === "expense" ? "income" : "expense";
+		for (const change of [{ name: "Other" }, { type: other }] as const)
+			expect(
+				await updateCategory(app, original, { ...original, ...change }),
+			).toBe("fixed");
+		expect(await deleteCategory(app, name)).toBe("fixed");
+
+		const edited = { ...original, description: "Edited." };
+		expect(await updateCategory(app, original, edited)).toBe("saved");
+		expect(await updateCategory(app, edited, original)).toBe("saved");
+	}
+});
+
+test("category delete: refused while a payment, a guess or an alias uses it", async () => {
+	await addCategory(app, pets);
+	const payment = await seedPayment("Pets", "Food");
+	expect(await deleteCategory(app, "Pets")).toBe("in_use");
+	await admin`UPDATE transactions SET category = 'Food', llm_category = 'Pets' WHERE id = ${payment}`;
+	expect(await deleteCategory(app, "Pets")).toBe("in_use");
+	await admin`DELETE FROM transactions WHERE id = ${payment}`;
+	await seedAlias(me, "VET");
+	await admin`UPDATE merchant_aliases SET category = 'Pets'`;
+	expect(await deleteCategory(app, "Pets")).toBe("in_use");
+	await admin`DELETE FROM merchant_aliases`;
+	expect(await deleteCategory(app, "Pets")).toBe("deleted");
+	expect(await deleteCategory(app, "Pets")).toBe("gone");
+});
+
+// If this fails, the prompt started or stopped naming a category: update FIXED.
+test("the fixed categories are the ones enrich's prompt names", async () => {
+	const prompt = readFileSync(
+		new URL("../../../../lambdas/internal/llm/prompt.go", import.meta.url),
+		"utf8",
+	);
+	const rules = /systemTemplate = `([^`]+)`/.exec(prompt)?.[1] ?? "";
+	const named = (await listCategorySettings(app))
+		.map((row) => row.name)
+		.filter((name) => new RegExp(`\\b${name}\\b`).test(rules));
+	expect(named.sort()).toEqual([...FIXED].sort());
 });

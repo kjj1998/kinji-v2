@@ -144,7 +144,7 @@ deleteCategory(sql, name): Promise<"deleted" | "in_use" | "gone" | "fixed">
 - [ ] **Step 1: Write the failing tests**
 
 ```
-validate: 23 bytes passes, 24 fails; "Café" counts 5; empty, ":" or a line break fails; "food " against "Food" -> taken
+validate: 23 bytes passes, 24 fails; accents count as 2; empty or ":" fails; line breaks become spaces; "food " against "Food" -> taken
 validate: description 1 to 300 characters on one line
 rename: transactions, llm_category and aliases follow; updated_at of the transactions is unchanged
 update: when the row no longer matches `original` -> "changed", nothing written

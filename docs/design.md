@@ -545,17 +545,22 @@ merchant_aliases  user_id, raw_name (normalized), merchant, category (FK -> cate
 ```
 
 Categories (Decided 2026-11-13): a table, not a CHECK, so the list changes with an `INSERT` or
-`UPDATE` (as the owner role now, the web app's settings page later) and no migration, while
+`UPDATE` (from the web app's settings page) and no migration, while
 foreign keys from `transactions.category` and `merchant_aliases.category` still reject names
 that are not in it. `ON UPDATE CASCADE` makes a rename follow through; deleting a category in
 use is refused. Seeded with Kinji's 14 plus `Travel` (airfare and trip bookings, kept out of
 Transport so trips don't distort everyday spending). `description` is what the enrich prompt
 shows the LLM, with the boundaries between categories spelled out; the LLM's answer is
 constrained to an enum of the names and validated in Go, and anything unknown or low-confidence
-goes to `needs_review`. Global rather than per user while there is one user. The intended list is kept
-in git as `db/data/categories.sql` (Decided 2026-12-14): an idempotent upsert run by hand, not a
-migration, so changes are tracked without fighting runtime edits; retire it when the web app owns
-categories. `Personal Care` (grooming services) added 2026-12-14.
+goes to `needs_review`. Global rather than per user while there is one user. `Personal Care`
+(grooming services) added 2026-12-14.
+
+The web app's settings page owns the list (Decided 2026-12-24). It replaced
+`db/data/categories.sql`, a hand-run upsert (still in git history), so changes are no longer
+tracked in git, and a new database starts with the migration's 15. Food, Credit and Transfer keep
+their name and type: enrich's prompt names them, so a rename would quietly break its rules. Their
+descriptions can change. A category the LLM ever picked first can't be deleted, only renamed,
+because `transactions.llm_category` keeps that record.
 
 Type lives on the category, not the transaction (Decided 2026-11-13), as in Kinji, where it was
 derived from the category: `expense` counts toward total spent, `income` toward income and net

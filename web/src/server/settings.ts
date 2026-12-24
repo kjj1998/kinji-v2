@@ -1,21 +1,29 @@
 // Server functions for the settings page. Each one takes the user id from the session.
 
 import { createServerFn } from "@tanstack/react-start";
+import type { CategoryValues } from "../lib/category-form";
 import { runAsUser } from "./data-fn";
 import { sql } from "./db/client";
 import {
 	type AliasInput,
 	type AliasKey,
+	addCategory,
 	createToken,
 	deleteAlias,
+	deleteCategory,
 	revokeToken,
 	updateAlias,
+	updateCategory,
 } from "./db/settings";
 import { currentPage, requireSessionUserId } from "./session";
 import {
+	type CategoryChange,
 	loadSettings,
 	parseAlias,
 	parseAliasKey,
+	parseCategory,
+	parseCategoryChange,
+	parseCategoryName,
 	parseTokenName,
 } from "./settings-logic";
 import { parseId } from "./transactions-logic";
@@ -66,6 +74,39 @@ export const removeAlias = createServerFn({ method: "POST" })
 		runAsUser(
 			requireSessionUserId,
 			async (userId) => ({ result: await deleteAlias(sql(), userId, data) }),
+			currentPage,
+		),
+	);
+
+// Categories are shared, but changing them still needs a session.
+export const createCategory = createServerFn({ method: "POST" })
+	.validator((raw: CategoryValues) => parseCategory(raw))
+	.handler(({ data }) =>
+		runAsUser(
+			requireSessionUserId,
+			async () => ({ result: await addCategory(sql(), data) }),
+			currentPage,
+		),
+	);
+
+export const saveCategory = createServerFn({ method: "POST" })
+	.validator((raw: CategoryChange) => parseCategoryChange(raw))
+	.handler(({ data }) =>
+		runAsUser(
+			requireSessionUserId,
+			async () => ({
+				result: await updateCategory(sql(), data.original, data.value),
+			}),
+			currentPage,
+		),
+	);
+
+export const removeCategory = createServerFn({ method: "POST" })
+	.validator((raw: { name: string }) => parseCategoryName(raw))
+	.handler(({ data }) =>
+		runAsUser(
+			requireSessionUserId,
+			async () => ({ result: await deleteCategory(sql(), data.name) }),
 			currentPage,
 		),
 	);

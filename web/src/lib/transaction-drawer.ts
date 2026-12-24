@@ -47,7 +47,7 @@ export function offersRemember(
 	return changed && form.category !== "" && canRemember(row.merchantRaw);
 }
 
-const GROUPS: { type: CategoryType; group: string }[] = [
+export const GROUPS: { type: CategoryType; group: string }[] = [
 	{ type: "expense", group: "Spending" },
 	{ type: "income", group: "Income" },
 	{ type: "credit", group: "Credit" },

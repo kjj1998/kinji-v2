@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { parseAlias, parseAliasKey, parseTokenName } from "./settings-logic";
+import {
+	parseAlias,
+	parseAliasKey,
+	parseCategoryChange,
+	parseTokenName,
+} from "./settings-logic";
 
 test("a token's name is trimmed, 1 to 50 characters", () => {
 	expect(parseTokenName({ name: "  iPhone " })).toEqual({ name: "iPhone" });
@@ -29,4 +34,18 @@ test("an alias's name is trimmed, 1 to 200 characters", () => {
 	])
 		expect(() => parseAlias({ ...input, ...bad })).toThrow("Invalid request");
 	expect(parseAliasKey(input)).toEqual(key);
+});
+
+test("a category change keeps the original as it was", () => {
+	const value = { name: "Pets", type: "expense", description: "Vets." };
+	const original = { ...value, description: " old\ntext " };
+	expect(parseCategoryChange({ original, value })).toEqual({ original, value });
+	for (const bad of [
+		{ original, value: { ...value, name: "" } },
+		{ original: { ...original, type: "x" }, value },
+		{ original: { ...original, name: 5 }, value },
+		{ value },
+		null,
+	])
+		expect(() => parseCategoryChange(bad)).toThrow("Invalid request");
 });

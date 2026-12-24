@@ -2,22 +2,25 @@
 // same reason as transactions-logic.ts.
 
 import type postgres from "postgres";
+import { type CategoryValues, validateCategory } from "../lib/category-form";
 import { MAX_MERCHANT, MAX_TOKEN_NAME } from "../lib/settings";
+import { CATEGORY_TYPES } from "./db/enums";
 import {
 	type AliasInput,
 	type AliasKey,
 	type AliasRow,
+	type CategorySettingsRow,
 	listAliases,
+	listCategorySettings,
 	listTokens,
 	type TokenRow,
 } from "./db/settings";
-import { type CategoryRow, listCategories } from "./db/transactions";
 import { fields, parseVersion } from "./transactions-logic";
 
 export interface SettingsPage {
 	tokens: TokenRow[];
 	aliases: AliasRow[];
-	categories: CategoryRow[];
+	categories: CategorySettingsRow[];
 }
 
 // The page checks these too, with a message; here a bad one is refused.
@@ -53,6 +56,35 @@ export function parseAlias(raw: unknown): AliasInput {
 	};
 }
 
+// Whether the name is taken is the database's to say.
+export function parseCategory(raw: unknown): CategoryValues {
+	const checked = validateCategory(raw, []);
+	if (!checked.ok) throw new Error("Invalid request");
+	return checked.value;
+}
+
+export interface CategoryChange {
+	original: CategoryValues;
+	value: CategoryValues;
+}
+
+// original is compared with the row as it is, so it isn't tidied or held to today's rules.
+export function parseCategoryChange(raw: unknown): CategoryChange {
+	const { original, value } = fields(raw);
+	const { name, type, description } = fields(original);
+	const known = CATEGORY_TYPES.find((one) => one === type);
+	if (!known || typeof description !== "string" || description.includes("\0"))
+		throw new Error("Invalid request");
+	return {
+		original: { name: text(name), type: known, description },
+		value: parseCategory(value),
+	};
+}
+
+export function parseCategoryName(raw: unknown): { name: string } {
+	return { name: text(fields(raw).name) };
+}
+
 export async function loadSettings(
 	sql: postgres.Sql,
 	userId: string,
@@ -60,7 +92,7 @@ export async function loadSettings(
 	const [tokens, aliases, categories] = await Promise.all([
 		listTokens(sql, userId),
 		listAliases(sql, userId),
-		listCategories(sql),
+		listCategorySettings(sql),
 	]);
 	return { tokens, aliases, categories };
 }

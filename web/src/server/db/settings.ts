@@ -1,9 +1,14 @@
 // Queries for the settings page.
 
 import type postgres from "postgres";
+import {
+	type CategoryUse,
+	type CategoryValues,
+	FIXED,
+} from "../../lib/category-form";
 import { generateToken, hashToken } from "../token";
 import type { AliasOrigin } from "./enums";
-import { isMissingCategory } from "./errors";
+import { isCategoryInUse, isDuplicate, isMissingCategory } from "./errors";
 import type { Conflict } from "./transactions";
 
 export interface TokenRow {
@@ -139,4 +144,82 @@ async function aliasConflict(
 		SELECT raw_name FROM merchant_aliases
 		WHERE user_id = ${userId} AND raw_name = ${rawName}`;
 	return rows.length > 0 ? "changed" : "gone";
+}
+
+// Categories are shared by every user, so these queries take no user id and the counts cover all
+// payments: they explain what the database would refuse.
+export type CategorySettingsRow = CategoryValues & CategoryUse;
+
+export async function listCategorySettings(
+	sql: postgres.Sql,
+): Promise<CategorySettingsRow[]> {
+	const rows = await sql<CategorySettingsRow[]>`
+		SELECT name, type, description,
+			(SELECT count(*)::int FROM transactions WHERE category = c.name) AS payments,
+			(SELECT count(*)::int FROM merchant_aliases WHERE category = c.name) AS merchants,
+			(SELECT count(*)::int FROM transactions
+			 WHERE llm_category = c.name AND category IS DISTINCT FROM c.name) AS guesses
+		FROM categories c
+		ORDER BY name`;
+	return [...rows];
+}
+
+// "taken": another category has this name, give or take capitals.
+export async function addCategory(
+	sql: postgres.Sql,
+	{ name, type, description }: CategoryValues,
+): Promise<"saved" | "taken"> {
+	try {
+		const result = await sql`
+			INSERT INTO categories (name, type, description)
+			SELECT ${name}, ${type}, ${description}
+			WHERE NOT EXISTS (SELECT 1 FROM categories WHERE lower(name) = lower(${name}))`;
+		return result.count > 0 ? "saved" : "taken";
+	} catch (e) {
+		if (isDuplicate(e)) return "taken";
+		throw e;
+	}
+}
+
+// original is the row as the page loaded it; the table has no updated_at to compare. A rename
+// reaches payments and aliases through ON UPDATE CASCADE.
+export async function updateCategory(
+	sql: postgres.Sql,
+	original: CategoryValues,
+	{ name, type, description }: CategoryValues,
+): Promise<"saved" | "taken" | "changed" | "fixed"> {
+	if (
+		FIXED.includes(original.name) &&
+		(name !== original.name || type !== original.type)
+	)
+		return "fixed";
+	try {
+		const others = await sql`
+			SELECT name FROM categories
+			WHERE lower(name) = lower(${name}) AND name <> ${original.name}`;
+		if (others.length > 0) return "taken";
+		const result = await sql`
+			UPDATE categories
+			SET name = ${name}, type = ${type}, description = ${description}
+			WHERE name = ${original.name} AND type = ${original.type}
+				AND description = ${original.description}`;
+		return result.count > 0 ? "saved" : "changed";
+	} catch (e) {
+		if (isDuplicate(e)) return "taken";
+		throw e;
+	}
+}
+
+export async function deleteCategory(
+	sql: postgres.Sql,
+	name: string,
+): Promise<"deleted" | "in_use" | "gone" | "fixed"> {
+	if (FIXED.includes(name)) return "fixed";
+	try {
+		const result = await sql`DELETE FROM categories WHERE name = ${name}`;
+		return result.count > 0 ? "deleted" : "gone";
+	} catch (e) {
+		if (isCategoryInUse(e)) return "in_use";
+		throw e;
+	}
 }
