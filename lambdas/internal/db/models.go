@@ -85,6 +85,13 @@ type TelegramLink struct {
 	CreatedAt      time.Time
 }
 
+type TelegramLinkCode struct {
+	CodeHash  []byte
+	UserID    uuid.UUID
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
 type Transaction struct {
 	ID          uuid.UUID
 	UserID      uuid.UUID

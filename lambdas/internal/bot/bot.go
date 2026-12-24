@@ -65,6 +65,7 @@ type Handler struct {
 	Service Service
 	Sender  Sender
 	Links   Links
+	Linker  Linker
 	Parser  llm.QueryParser  // turns typed questions into a query spec (row 23)
 	Secret  string           // the secret_token given to setWebhook
 	Now     func() time.Time // time.Now in production; fixed in tests
@@ -175,6 +176,15 @@ func (h *Handler) route(ctx context.Context, u telegram.Update) error {
 	if err != nil {
 		return err
 	}
+	if u.Message != nil {
+		if code, found := linkCode(u.Message.Text); found {
+			if ok {
+				return h.send(ctx, chat.ID, alreadyLinkedText, nil)
+			}
+			return h.handleLinkCode(ctx, senderID, chat.ID, code)
+		}
+	}
+	// Strangers get no reply.
 	if !ok {
 		if u.CallbackQuery != nil {
 			return h.Sender.AnswerCallbackQuery(ctx, u.CallbackQuery.ID, "")

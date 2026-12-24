@@ -2,9 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/bot"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 )
@@ -20,8 +24,11 @@ type pgStore struct {
 	pool *pgxpool.Pool // kept separately so InTx can begin transactions on it
 }
 
-// Fails to compile if review.Store changes.
-var _ review.Store = (*pgStore)(nil)
+// Fails to compile if an interface changes.
+var (
+	_ review.Store = (*pgStore)(nil)
+	_ bot.Linker   = (*pgStore)(nil)
+)
 
 // newPgStore wraps pool as a review.Store.
 func newPgStore(pool *pgxpool.Pool) *pgStore {
@@ -36,5 +43,35 @@ func newPgStore(pool *pgxpool.Pool) *pgStore {
 func (s *pgStore) InTx(ctx context.Context, fn func(review.TxQueries) error) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		return fn(db.New(tx))
+	})
+}
+
+// uniqueViolation is Postgres's code for a duplicate key.
+const uniqueViolation = "23505"
+
+// Link uses up the code and adds the telegram_links row, both or neither: when the account or
+// the user is linked already, the rollback leaves the code unused.
+func (s *pgStore) Link(ctx context.Context, codeHash []byte, telegramID int64) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := db.New(tx)
+
+		userID, err := q.UseLinkCode(ctx, codeHash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return bot.ErrBadCode
+		}
+		if err != nil {
+			return fmt.Errorf("use link code: %w", err)
+		}
+
+		err = q.LinkTelegram(ctx, db.LinkTelegramParams{TelegramUserID: telegramID, UserID: userID})
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+			return bot.ErrAlreadyLinked
+		}
+		if err != nil {
+			return fmt.Errorf("insert link: %w", err)
+		}
+
+		return nil
 	})
 }

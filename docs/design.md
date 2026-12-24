@@ -722,7 +722,8 @@ login:
 Telegram identifies the sender of every update (numeric user id), and the webhook's secret
 token proves the update came from Telegram. Auth is a one-time link from a logged-in web
 session: settings page issues a short-lived, single-use code as `t.me/<bot>?start=<code>`; the
-bot receives `/start <code>` and stores telegram user id ↔ `users.id`. Unlinked senders get nothing.
+bot receives `/start <code>` and stores telegram user id ↔ `users.id`. Unlinked senders get nothing,
+unless they send a code-shaped `/start`: then the bot says whether it worked, never why not.
 
 - Link storage: the `telegram_links` table (Decided 2026-12-06, row 21); `users` does not change.
   A Better Auth `account` row (`provider_id = 'telegram'`) was the alternative; revisit only if

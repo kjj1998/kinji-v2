@@ -16,7 +16,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/bot"
-	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/llm/openaicompat"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/telegram"
@@ -100,10 +99,13 @@ func setup(ctx context.Context, logger *slog.Logger) (*bot.Handler, error) {
 		return nil, fmt.Errorf("create pool: %w", err)
 	}
 
+	store := newPgStore(pool)
+
 	return &bot.Handler{
-		Service: &review.Service{Store: newPgStore(pool)},
+		Service: &review.Service{Store: store},
 		Sender:  telegram.New(telegramToken),
-		Links:   db.New(pool),
+		Links:   store,
+		Linker:  store,
 		Parser:  parser,
 		Secret:  webhookSecret,
 		Now:     time.Now,

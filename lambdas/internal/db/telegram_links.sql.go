@@ -54,3 +54,18 @@ func (q *Queries) LinkTelegram(ctx context.Context, arg LinkTelegramParams) erro
 	_, err := q.db.Exec(ctx, linkTelegram, arg.TelegramUserID, arg.UserID)
 	return err
 }
+
+const useLinkCode = `-- name: UseLinkCode :one
+DELETE FROM telegram_link_codes
+WHERE code_hash = $1 AND expires_at > now()
+RETURNING user_id
+`
+
+// UseLinkCode deletes a link code and returns whose it was, or no row if it is unknown, used or
+// expired. Run it with LinkTelegram in one transaction.
+func (q *Queries) UseLinkCode(ctx context.Context, codeHash []byte) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, useLinkCode, codeHash)
+	var user_id uuid.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
+}
