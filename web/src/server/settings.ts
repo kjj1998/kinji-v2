@@ -15,6 +15,8 @@ import {
 	updateAlias,
 	updateCategory,
 } from "./db/settings";
+import { createLinkCode, unlinkTelegram } from "./db/telegram-link";
+import { telegramBotUsername } from "./env";
 import { currentPage, requireSessionUserId } from "./session";
 import {
 	type CategoryChange,
@@ -31,7 +33,7 @@ import { parseId } from "./transactions-logic";
 export const getSettings = createServerFn({ method: "GET" }).handler(() =>
 	runAsUser(
 		requireSessionUserId,
-		(userId) => loadSettings(sql(), userId),
+		(userId) => loadSettings(sql(), userId, telegramBotUsername(process.env)),
 		currentPage,
 	),
 );
@@ -110,3 +112,22 @@ export const removeCategory = createServerFn({ method: "POST" })
 			currentPage,
 		),
 	);
+
+// "linked": it was linked since the page loaded.
+export const createTelegramLink = createServerFn({ method: "POST" }).handler(
+	() =>
+		runAsUser(
+			requireSessionUserId,
+			async (userId) => ({ made: await createLinkCode(sql(), userId) }),
+			currentPage,
+		),
+);
+
+export const removeTelegramLink = createServerFn({ method: "POST" }).handler(
+	() =>
+		runAsUser(
+			requireSessionUserId,
+			(userId) => unlinkTelegram(sql(), userId),
+			currentPage,
+		),
+);

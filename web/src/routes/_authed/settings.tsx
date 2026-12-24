@@ -5,6 +5,7 @@ import { LoadError } from "../../components/LoadError";
 import { StaleNotice } from "../../components/StaleNotice";
 import { CategoriesTab } from "../../components/settings/CategoriesTab";
 import { MerchantsTab } from "../../components/settings/MerchantsTab";
+import { TelegramTab } from "../../components/settings/TelegramTab";
 import { TokensTab } from "../../components/settings/TokensTab";
 import { keepLast } from "../../lib/keep-last";
 import { parseTab, TABS, type Tab } from "../../lib/settings";
@@ -57,6 +58,9 @@ function Settings() {
 				</Tabs.Panel>
 				<Tabs.Panel value="categories">
 					<CategoriesTab categories={data.categories} />
+				</Tabs.Panel>
+				<Tabs.Panel value="telegram">
+					<TelegramTab telegram={data.telegram} />
 				</Tabs.Panel>
 			</Tabs>
 		</Stack>

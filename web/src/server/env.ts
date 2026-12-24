@@ -44,3 +44,12 @@ export function serverEnv(): ServerEnv {
 	cached ??= loadServerEnv(process.env);
 	return cached;
 }
+
+// The review bot's public username, for the t.me link. Not a secret, and optional: without it only
+// linking Telegram is unavailable, so it is not part of ServerEnv.
+export function telegramBotUsername(
+	env: Record<string, string | undefined>,
+): string | null {
+	const name = env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, "") ?? "";
+	return /^[A-Za-z0-9_]{5,32}$/.test(name) ? name : null;
+}

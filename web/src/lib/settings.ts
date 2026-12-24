@@ -4,6 +4,7 @@ export const TABS = [
 	{ value: "tokens", label: "Tokens" },
 	{ value: "merchants", label: "Merchants" },
 	{ value: "categories", label: "Categories" },
+	{ value: "telegram", label: "Telegram" },
 ] as const;
 export type Tab = (typeof TABS)[number]["value"];
 

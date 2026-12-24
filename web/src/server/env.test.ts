@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { loadServerEnv } from "./env";
+import { loadServerEnv, telegramBotUsername } from "./env";
 
 const ok = {
 	DATABASE_URL: "postgres://u:p@h/db",
@@ -70,3 +70,15 @@ describe("loadServerEnv", () => {
 		);
 	});
 });
+
+test.each([
+	["kinji_bot", "kinji_bot"],
+	[" @kinji_bot ", "kinji_bot"],
+	["bot", null],
+	["kinji bot", null],
+	["https://t.me/kinji_bot", null],
+	["a".repeat(33), null],
+	["", null],
+	[undefined, null],
+])("bot username %j", (value, expected) =>
+	expect(telegramBotUsername({ TELEGRAM_BOT_USERNAME: value })).toBe(expected));

@@ -1,6 +1,7 @@
 # The droplet's stack: the web app behind Caddy (HTTPS via Let's Encrypt).
 # Lives at ~/kinji-v2/deploy on the droplet next to a mode-600 .env (owned by the deploy user) holding
-# DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, SITE_ADDRESS and ACME_EMAIL. Never commit it.
+# DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, SITE_ADDRESS and ACME_EMAIL, and
+# TELEGRAM_BOT_USERNAME (optional: linking Telegram in Settings needs it). Never commit it.
 # Deployed by .github/workflows/web.yml: git pull, docker compose pull web, docker compose up -d.
 
 services:

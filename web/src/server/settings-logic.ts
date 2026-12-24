@@ -15,12 +15,20 @@ import {
 	listTokens,
 	type TokenRow,
 } from "./db/settings";
+import { telegramLinkedSince } from "./db/telegram-link";
 import { fields, parseVersion } from "./transactions-logic";
+
+export interface TelegramStatus {
+	linkedSince: string | null;
+	// null when the server has no TELEGRAM_BOT_USERNAME.
+	bot: string | null;
+}
 
 export interface SettingsPage {
 	tokens: TokenRow[];
 	aliases: AliasRow[];
 	categories: CategorySettingsRow[];
+	telegram: TelegramStatus;
 }
 
 // The page checks these too, with a message; here a bad one is refused.
@@ -88,11 +96,13 @@ export function parseCategoryName(raw: unknown): { name: string } {
 export async function loadSettings(
 	sql: postgres.Sql,
 	userId: string,
+	bot: string | null,
 ): Promise<SettingsPage> {
-	const [tokens, aliases, categories] = await Promise.all([
+	const [tokens, aliases, categories, linkedSince] = await Promise.all([
 		listTokens(sql, userId),
 		listAliases(sql, userId),
 		listCategorySettings(sql),
+		telegramLinkedSince(sql, userId),
 	]);
-	return { tokens, aliases, categories };
+	return { tokens, aliases, categories, telegram: { linkedSince, bot } };
 }

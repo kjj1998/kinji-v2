@@ -155,7 +155,8 @@ Deploy: push to `main` touching `web/**` or `deploy/**` runs `web.yml` (test, im
 On the droplet the stack lives in `~/kinji-v2/deploy` (`compose.yaml`: `web` + `caddy`). Its
 secrets are in `~/kinji-v2/deploy/.env`, mode 600, owned by the user that runs `docker compose`
 (the deploy SSH user; compose reads the file as that user), never in git, the image or CI:
-`DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SITE_ADDRESS`, `ACME_EMAIL`.
+`DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SITE_ADDRESS`, `ACME_EMAIL`, and
+`TELEGRAM_BOT_USERNAME` (not a secret; without it, Settings can't link Telegram).
 
 Set or change the login password (sign-up is disabled; prompts with no echo):
 
