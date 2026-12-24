@@ -1,0 +1,135 @@
+/* The dashboard. Colours are theme.ts's, through Mantine's variables: kin is gold, tetsukon the
+   indigo greys. Two columns and four cards from 960px (md) up. */
+
+.top {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 16px 24px;
+}
+
+.headline {
+	margin: 0;
+	max-width: 26ch;
+	font-size: 24px;
+	font-weight: 500;
+	line-height: 1.2;
+	letter-spacing: -0.015em;
+	text-wrap: balance;
+}
+
+.headline strong {
+	font-weight: 700;
+}
+
+.comparison {
+	margin: 10px 0 0;
+	color: var(--mantine-color-tetsukon-6);
+	font-size: 15px;
+}
+
+.cards {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+	margin: 0;
+}
+
+.card {
+	padding: 14px 16px;
+	border-radius: 12px;
+	background: #ffffff;
+}
+
+.card dt,
+.note {
+	color: var(--mantine-color-tetsukon-6);
+	font-size: 13px;
+}
+
+.card dd {
+	margin: 0;
+}
+
+.value {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: center;
+	gap: 2px 8px;
+	margin-top: 4px;
+	font-size: 20px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+
+/* Darker than tokiwa and beni themselves, which are hard to read this small on their soft
+   grounds. */
+.badge {
+	padding: 1px 8px;
+	border-radius: 10px;
+	font-size: 12px;
+	letter-spacing: 0;
+	white-space: nowrap;
+}
+
+.badge[data-tone="good"] {
+	background: var(--mantine-color-tokiwa-1);
+	color: var(--mantine-color-tokiwa-7);
+}
+
+.badge[data-tone="bad"] {
+	background: var(--mantine-color-beni-1);
+	color: var(--mantine-color-beni-7);
+}
+
+.badge[data-tone="same"] {
+	background: var(--mantine-color-tetsukon-1);
+	color: var(--mantine-color-tetsukon-6);
+}
+
+.review {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px 12px;
+	padding: 12px 16px;
+	border-radius: 12px;
+	background: var(--mantine-color-beni-1);
+	font-size: 15px;
+}
+
+.review p {
+	flex: 1 1 240px;
+	margin: 0;
+}
+
+.review a {
+	padding: 6px 12px;
+	border: 1px solid currentColor;
+	border-radius: 8px;
+	color: inherit;
+	font-size: 14px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.review a:focus-visible {
+	outline: 2px solid var(--mantine-color-kin-8);
+	outline-offset: 2px;
+}
+
+@media (min-width: 60em) {
+	.headline {
+		font-size: 32px;
+	}
+
+	.cards {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+
+	.value {
+		font-size: 24px;
+	}
+}
