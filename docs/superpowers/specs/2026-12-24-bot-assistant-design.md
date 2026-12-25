@@ -1,6 +1,6 @@
 # Bot stage 3, part 1: a read-only assistant (row 26)
 
-Status: Proposed 2026-12-24. Implements the first part of design.md section 3 "Review bot",
+Status: Done 2026-12-24. Implements the first part of design.md section 3 "Review bot",
 stage 3. Changes with a Confirm button are part 2, with their own design.
 
 "My call" marks a choice the user hasn't discussed.

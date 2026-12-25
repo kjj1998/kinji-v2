@@ -29,6 +29,16 @@ type Queries interface {
 	CompareSpending(ctx context.Context, arg db.CompareSpendingParams) ([]db.CompareSpendingRow, error)
 	CompareSpendingGroups(ctx context.Context, arg db.CompareSpendingGroupsParams) ([]db.CompareSpendingGroupsRow, error)
 	IncomeTotal(ctx context.Context, arg db.IncomeTotalParams) ([]db.IncomeTotalRow, error)
+	DraftQueries
+}
+
+// DraftQueries are the payment drafts' queries outside a transaction.
+type DraftQueries interface {
+	ListCategories(ctx context.Context) ([]db.ListCategoriesRow, error)
+	RememberedCategory(ctx context.Context, arg db.RememberedCategoryParams) (string, error)
+	GetDraft(ctx context.Context, arg db.GetDraftParams) (db.PaymentDraft, error)
+	SetDraftMessage(ctx context.Context, arg db.SetDraftMessageParams) error
+	SimilarTransactions(ctx context.Context, arg db.SimilarTransactionsParams) ([]db.SimilarTransactionsRow, error)
 }
 
 // TxQueries run inside one transaction: a correction plus "remember this merchant" must
@@ -37,6 +47,20 @@ type TxQueries interface {
 	GetTransactionForReview(ctx context.Context, arg db.GetTransactionForReviewParams) (db.GetTransactionForReviewRow, error)
 	CorrectCategory(ctx context.Context, arg db.CorrectCategoryParams) (int64, error)
 	RememberMerchant(ctx context.Context, arg db.RememberMerchantParams) error
+	DraftTxQueries
+}
+
+// DraftTxQueries are the payment drafts' queries inside one.
+type DraftTxQueries interface {
+	DeleteOldDrafts(ctx context.Context, arg db.DeleteOldDraftsParams) error
+	DraftToReplace(ctx context.Context, arg db.DraftToReplaceParams) (db.PaymentDraft, error)
+	CreateDraft(ctx context.Context, arg db.CreateDraftParams) error
+	LockDraft(ctx context.Context, arg db.LockDraftParams) (db.PaymentDraft, error)
+	CloseDraft(ctx context.Context, arg db.CloseDraftParams) (int64, error)
+	SetDraftMatches(ctx context.Context, arg db.SetDraftMatchesParams) error
+	SetDraftCategory(ctx context.Context, arg db.SetDraftCategoryParams) error
+	SimilarTransactions(ctx context.Context, arg db.SimilarTransactionsParams) ([]db.SimilarTransactionsRow, error)
+	InsertTypedPayment(ctx context.Context, arg db.InsertTypedPaymentParams) error
 }
 
 // Fails to compile if `sqlc generate` changes a signature.

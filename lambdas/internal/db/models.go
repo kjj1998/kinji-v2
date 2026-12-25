@@ -77,6 +77,23 @@ type MerchantAlias struct {
 	UpdatedAt time.Time
 }
 
+type PaymentDraft struct {
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	ChatID      int64
+	MessageID   pgtype.Int8
+	OccurredAt  time.Time
+	Merchant    string
+	AmountCents int64
+	Currency    string
+	Direction   string
+	Category    pgtype.Text
+	Notes       pgtype.Text
+	Matches     int64
+	State       string
+	CreatedAt   time.Time
+}
+
 type Session struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID

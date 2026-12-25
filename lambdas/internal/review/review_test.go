@@ -31,7 +31,14 @@ type aliasKey struct {
 	rawName string
 }
 
+// draftTx keeps SimilarTransactions, which both interfaces have, from being ambiguous.
+type draftTx struct{ DraftTxQueries }
+
 type fakeStore struct {
+	// Nil: payment drafts are tested on a real Postgres, in internal/dbtest.
+	DraftQueries
+	draftTx
+
 	txns         map[uuid.UUID]fakeTxn
 	aliases      map[aliasKey]db.RememberMerchantParams
 	categories   []db.ListCategoryNamesRow
