@@ -674,7 +674,7 @@ Design in section 3 (Review bot).
 | 25 | Extraction eval on the corrected set | 21 | The section 7 extraction eval, with corrections as labels; also checks confidence calibration and sets the threshold |
 | 26 | Stage 3, part 1: read-only assistant | 23 | **Done 2026-12-24**, live, checked by the owner in Telegram (section 3 stage 3; `docs/superpowers/plans/2026-12-24-bot-assistant.md`). `00013_bot_turns.sql`, `internal/assistant` (loop, tools, reply check), `internal/llm.Chatter`, `cmd/eval-bot` (90 of 90 runs on Haiku), the bot's SQL tested on a throwaway Postgres in CI. Replaces stage 2's `QueryParser` |
 | 32 | Stage 3, part 2: changes by message | 26 | Approve, recategorize and rename from a typed message, each behind a Confirm button. Needs its own design |
-| 33 | Add payments by message | 26 | **Built 2026-12-25**, not deployed yet (section 3 stage 3; `docs/superpowers/plans/2026-12-25-bot-add-payments.md`). `00014_payment_drafts.sql`, the `add_payment` tool, cards in `internal/bot/payments.go`, 21 more eval cases (150 of 153 runs on Haiku, no unwanted card) |
+| 33 | Add payments by message | 26 | **Deployed 2026-12-25.** The owner checked that questions still work; adding, correcting and the duplicate warning are not yet tried live (section 3 stage 3; `docs/superpowers/plans/2026-12-25-bot-add-payments.md`). `00014_payment_drafts.sql`, the `add_payment` tool, cards in `internal/bot/payments.go`, 21 more eval cases (150 of 153 runs on Haiku, no unwanted card) |
 | 34 | Summaries and budgets | 26 | A weekly summary, category budgets and warnings. Needs its own design |
 
 ### Milestone 4: web app (Decided 2026-12-20)
