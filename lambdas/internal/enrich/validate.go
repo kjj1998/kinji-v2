@@ -38,6 +38,10 @@ type Outcome struct {
 	// Txn holds the values for InsertTransaction. Unused when Discard is true.
 	Txn Txn
 
+	// Matchable is true when the amount, currency and direction all passed their checks, so they can
+	// be compared with a payment the user typed.
+	Matchable bool
+
 	// Problems lists every failed check. Empty means provisional; otherwise the transaction
 	// is needs_review and the problems are joined into notes. They name the check, never the
 	// payload.
@@ -79,6 +83,7 @@ func Validate(ex llm.Extraction, in llm.Input) Outcome {
 	}
 
 	text := payloadText(in.Payload)
+	directionOK, amountOK, currencyOK := false, false, false
 
 	want, ok := expectedDirection(ex.Kind)
 	validDirection := ex.Direction == llm.DirectionInflow || ex.Direction == llm.DirectionOutflow
@@ -97,6 +102,7 @@ func Validate(ex llm.Extraction, in llm.Input) Outcome {
 		out.Txn.Direction = ex.Direction
 	default:
 		out.Txn.Direction = ex.Direction
+		directionOK = true
 	}
 
 	cents, err := parseCents(ex.Amount)
@@ -109,15 +115,20 @@ func Validate(ex llm.Extraction, in llm.Input) Outcome {
 		out.Txn.AmountCents = cents
 		if !strings.Contains(text, ex.Amount) {
 			out.Problems = append(out.Problems, "amount not in message")
+		} else {
+			amountOK = cents > 0
 		}
 	}
 
 	if currencyRe.MatchString(ex.Currency) {
 		out.Txn.Currency = ex.Currency
+		currencyOK = true
 	} else {
 		out.Problems = append(out.Problems, "unknown currency, using default currency")
 		out.Txn.Currency = defaultCurrency
 	}
+
+	out.Matchable = directionOK && amountOK && currencyOK
 
 	switch {
 	case ex.Card == nil:

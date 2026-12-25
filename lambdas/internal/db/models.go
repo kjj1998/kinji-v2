@@ -94,6 +94,26 @@ type PaymentDraft struct {
 	CreatedAt   time.Time
 }
 
+type PaymentMatch struct {
+	CaptureEventID uuid.UUID
+	UserID         uuid.UUID
+	TransactionID  uuid.UUID
+	OccurredAt     time.Time
+	MerchantRaw    pgtype.Text
+	Merchant       pgtype.Text
+	AmountCents    int64
+	Currency       string
+	Direction      string
+	Category       pgtype.Text
+	LlmCategory    pgtype.Text
+	Card           pgtype.Text
+	Status         string
+	Confidence     pgtype.Float4
+	Notes          pgtype.Text
+	State          string
+	CreatedAt      time.Time
+}
+
 type Session struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID

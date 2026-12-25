@@ -12,4 +12,7 @@ type EventMessage struct {
 type ReviewAlert struct {
 	UserID        uuid.UUID `json:"user_id"`
 	TransactionID uuid.UUID `json:"transaction_id"`
+	// MatchedEvent is set when a bank message was matched to a payment the user typed: the message is
+	// then about the match, not a review.
+	MatchedEvent *uuid.UUID `json:"matched_event,omitempty"`
 }

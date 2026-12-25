@@ -32,6 +32,12 @@ func (q *SqsQueue) SendReviewAlert(ctx context.Context, userID, txnID uuid.UUID)
 	return q.send(ctx, ReviewAlert{UserID: userID, TransactionID: txnID})
 }
 
+// SendMatchAlert tells the bot that the bank message eventID was matched to txnID.
+func (q *SqsQueue) SendMatchAlert(ctx context.Context, userID, txnID, eventID uuid.UUID) error {
+
+	return q.send(ctx, ReviewAlert{UserID: userID, TransactionID: txnID, MatchedEvent: &eventID})
+}
+
 func (q *SqsQueue) send(ctx context.Context, v any) error {
 	body, err := json.Marshal(v)
 	if err != nil {

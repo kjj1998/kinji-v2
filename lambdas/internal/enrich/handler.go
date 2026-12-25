@@ -41,6 +41,10 @@ type Queries interface {
 // TxQueries are the writes, all made inside one transaction. *db.Queries satisfies it.
 type TxQueries interface {
 	LockCaptureEvent(ctx context.Context, id uuid.UUID) (string, error)
+	LockUserPayments(ctx context.Context, userID uuid.UUID) error
+	FindMatch(ctx context.Context, arg db.FindMatchParams) (uuid.UUID, error)
+	AttachBankDetails(ctx context.Context, arg db.AttachBankDetailsParams) error
+	InsertPaymentMatch(ctx context.Context, arg db.InsertPaymentMatchParams) error
 	InsertTransaction(ctx context.Context, arg db.InsertTransactionParams) (uuid.UUID, error)
 	InsertTransactionSource(ctx context.Context, arg db.InsertTransactionSourceParams) (int64, error)
 	UpsertMerchantAlias(ctx context.Context, arg db.UpsertMerchantAliasParams) error
@@ -48,10 +52,11 @@ type TxQueries interface {
 	MarkEventDiscarded(ctx context.Context, arg db.MarkEventDiscardedParams) error
 }
 
-// Alerter tells the bot a transaction needs review (design.md row 22). Best effort: process
-// logs a failure and carries on. *queue.SqsQueue satisfies it.
+// Alerter tells the bot a transaction needs review (design.md row 22), or that a bank message was
+// matched to a typed payment. Best effort: process logs a failure and carries on. *queue.SqsQueue satisfies it.
 type Alerter interface {
 	SendReviewAlert(ctx context.Context, userID, txnID uuid.UUID) error
+	SendMatchAlert(ctx context.Context, userID, txnID, eventID uuid.UUID) error
 }
 
 // The generated queries must keep satisfying both interfaces; this fails to compile if a
@@ -201,7 +206,7 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 		}
 	}
 
-	var alertTxnID uuid.UUID
+	var alertTxnID, matchedTxnID uuid.UUID
 
 	err = h.Store.InTx(ctx, func(q TxQueries) error {
 		status, err := q.LockCaptureEvent(ctx, id)
@@ -227,9 +232,26 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 		}
 
 		params := insertParams(ev.UserID, out)
-		txnID, err := q.InsertTransaction(ctx, params)
-		if err != nil {
-			return fmt.Errorf("insert transaction: %w", err)
+
+		// Also taken when nothing can match, so a payment being added right now sees this one
+		if err := q.LockUserPayments(ctx, ev.UserID); err != nil {
+			return fmt.Errorf("lock user payments: %w", err)
+		}
+
+		// Use the payment the user typed for this, or insert a new one
+		var txnID uuid.UUID
+		if out.Matchable {
+			txnID, err = findMatch(ctx, q, params)
+			if err != nil {
+				return err
+			}
+		}
+		matched := txnID != uuid.Nil
+		if !matched {
+			txnID, err = q.InsertTransaction(ctx, params)
+			if err != nil {
+				return fmt.Errorf("insert transaction: %w", err)
+			}
 		}
 
 		// Link the event to the transaction
@@ -243,6 +265,12 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 		// Return already done error if event is already linked to a transaction
 		if n == 0 {
 			return errAlreadyDone
+		}
+
+		if matched {
+			if err := attach(ctx, q, id, txnID, params); err != nil {
+				return err
+			}
 		}
 
 		// Remember the merchant if this is the first time encountering said merchant
@@ -264,7 +292,11 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 			return fmt.Errorf("mark event done: %w", err)
 		}
 
-		if params.Status == "needs_review" {
+		// A matched payment needs no review: the user already said what it was
+		switch {
+		case matched:
+			matchedTxnID = txnID
+		case params.Status == "needs_review":
 			alertTxnID = txnID
 		}
 
@@ -283,8 +315,11 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 	}
 
 	outcomeToLog := "written"
-	if out.Discard {
+	switch {
+	case out.Discard:
 		outcomeToLog = "discarded"
+	case matchedTxnID != uuid.Nil:
+		outcomeToLog = "matched"
 	}
 
 	h.Log.InfoContext(
@@ -292,6 +327,13 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 		"source", ev.Source, "outcome", outcomeToLog,
 		"problems", len(out.Problems), "attempts", attempts,
 	)
+
+	if matchedTxnID != uuid.Nil {
+		err := h.Alerts.SendMatchAlert(ctx, ev.UserID, matchedTxnID, id)
+		if err != nil {
+			h.Log.WarnContext(ctx, "match alert failed", "event_id", id, "transaction_id", matchedTxnID, "err", err)
+		}
+	}
 
 	if alertTxnID != uuid.Nil {
 		err := h.Alerts.SendReviewAlert(ctx, ev.UserID, alertTxnID)

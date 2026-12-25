@@ -369,7 +369,7 @@ func TestBotStillCannotEditAmounts(t *testing.T) {
 	for _, sql := range []string{
 		`UPDATE transactions SET amount_cents = 1 WHERE user_id = $1`,
 		`DELETE FROM transactions WHERE user_id = $1`,
-		`INSERT INTO transactions (user_id, occurred_at, merchant_raw, amount_cents, direction) VALUES ($1, now(), 'x', 1, 'outflow')`,
+		`INSERT INTO transactions (user_id, occurred_at, reviewed_at, amount_cents, direction) VALUES ($1, now(), now(), 1, 'outflow')`,
 	} {
 		if _, err := e.bot.Exec(t.Context(), sql, e.me); err == nil {
 			t.Errorf("the bot was allowed to run: %s", sql)

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/kjj1998/kinji-v2/lambdas/internal/daywindow"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/merchant"
 )
@@ -300,12 +301,11 @@ type similarQuery interface {
 // similar is the transactions p may duplicate, from the Singapore day before to the day after:
 // the closest 3, and how many there are.
 func similar(ctx context.Context, q similarQuery, userID, draftID uuid.UUID, p Payment) ([]db.SimilarTransactionsRow, int64, error) {
-	at := p.OccurredAt.In(sgt)
-	day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, sgt)
+	start, end := daywindow.Around(p.OccurredAt)
 	rows, err := q.SimilarTransactions(ctx, db.SimilarTransactionsParams{
 		OccurredAt: p.OccurredAt, UserID: userID, DraftID: draftID,
 		AmountCents: p.AmountCents, Currency: p.Currency, Direction: p.Direction,
-		StartAt: day.AddDate(0, 0, -1), EndAt: day.AddDate(0, 0, 2),
+		StartAt: start, EndAt: end,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("similar transactions: %w", err)

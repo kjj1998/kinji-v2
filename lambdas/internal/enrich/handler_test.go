@@ -80,6 +80,10 @@ type memStore struct {
 	// "InsertTransaction". Tests use it to assert something did or didn't run.
 	calls []string
 
+	// match is the payment FindMatch finds; uuid.Nil finds none. matched holds what was stored.
+	match   uuid.UUID
+	matched []db.InsertPaymentMatchParams
+
 	// committed and rolledBack count InTx outcomes.
 	committed, rolledBack int
 }
@@ -278,6 +282,32 @@ func (s *memStore) UpsertMerchantAlias(ctx context.Context, arg db.UpsertMerchan
 	return nil
 }
 
+func (s *memStore) LockUserPayments(ctx context.Context, userID uuid.UUID) error {
+	return s.hit("LockUserPayments")
+}
+
+func (s *memStore) FindMatch(ctx context.Context, arg db.FindMatchParams) (uuid.UUID, error) {
+	if err := s.hit("FindMatch"); err != nil {
+		return uuid.Nil, err
+	}
+	if s.match == uuid.Nil {
+		return uuid.Nil, pgx.ErrNoRows
+	}
+	return s.match, nil
+}
+
+func (s *memStore) AttachBankDetails(ctx context.Context, arg db.AttachBankDetailsParams) error {
+	return s.hit("AttachBankDetails")
+}
+
+func (s *memStore) InsertPaymentMatch(ctx context.Context, arg db.InsertPaymentMatchParams) error {
+	if err := s.hit("InsertPaymentMatch"); err != nil {
+		return err
+	}
+	s.matched = append(s.matched, arg)
+	return nil
+}
+
 func (s *memStore) MarkEventDone(ctx context.Context, id uuid.UUID) error {
 	if err := s.hit("MarkEventDone"); err != nil {
 		return err
@@ -313,6 +343,11 @@ type fakeAlerts struct {
 
 func (f *fakeAlerts) SendReviewAlert(ctx context.Context, userID, txnID uuid.UUID) error {
 	f.sent = append(f.sent, queue.ReviewAlert{UserID: userID, TransactionID: txnID})
+	return f.err
+}
+
+func (f *fakeAlerts) SendMatchAlert(ctx context.Context, userID, txnID, eventID uuid.UUID) error {
+	f.sent = append(f.sent, queue.ReviewAlert{UserID: userID, TransactionID: txnID, MatchedEvent: &eventID})
 	return f.err
 }
 

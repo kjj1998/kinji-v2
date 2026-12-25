@@ -33,10 +33,12 @@ migrated="$(goose -dir "$migrations" postgres "$admin_url" up 2>&1)" || {
 	exit 1
 }
 
-# review_bot can't log in (NOLOGIN), so tests log in as a member with only its grants.
+# The roles can't log in (NOLOGIN), so tests log in as members with only their grants.
 docker exec "$name" psql -q -U postgres -v ON_ERROR_STOP=1 \
-	-c "CREATE ROLE bot_test LOGIN PASSWORD 'test' IN ROLE review_bot"
+	-c "CREATE ROLE bot_test LOGIN PASSWORD 'test' IN ROLE review_bot" \
+	-c "CREATE ROLE enrich_test LOGIN PASSWORD 'test' IN ROLE enrich"
 
 export TEST_ADMIN_URL="$admin_url"
 export TEST_BOT_URL="postgres://bot_test:test@127.0.0.1:$port/postgres?sslmode=disable"
+export TEST_ENRICH_URL="postgres://enrich_test:test@127.0.0.1:$port/postgres?sslmode=disable"
 "$@"

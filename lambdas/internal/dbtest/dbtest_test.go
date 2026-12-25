@@ -107,6 +107,11 @@ func (e *env) seed(txns ...txn) {
 	}
 }
 
+func denied(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "42501"
+}
+
 func text(s string) pgtype.Text { return pgtype.Text{String: s, Valid: true} }
 
 func equal[T comparable](t *testing.T, got, want []T) {
