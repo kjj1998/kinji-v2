@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -20,6 +21,10 @@ const maxCallbackData = 64
 //	c:<txn>                  open the category picker
 //	s:<txn>:<category>       picked a category
 //	r:<txn>:<category>:y|n   answered "Remember this merchant?"
+//	pa:<draft>:<n>           Add a typed payment, from a card showing n likely duplicates
+//	pc:<draft>               open its category picker
+//	ps:<draft>:<category>    picked its category
+//	px:<draft>               Cancel it
 //	m                        More (reloads page 0: reviewed cards have left the queue)
 //
 // The longest is r: 2 + 36 + 1 + category + 2 bytes, so a category name can be 23 bytes.
@@ -29,6 +34,11 @@ const (
 	actSet      = "s"
 	actRemember = "r"
 	actMore     = "m"
+
+	actAdd       = "pa"
+	actDraftPick = "pc"
+	actDraftSet  = "ps"
+	actCancel    = "px"
 )
 
 var (
@@ -39,9 +49,10 @@ var (
 // callback is a parsed callback_data. Which fields are set depends on Action.
 type callback struct {
 	Action   string
-	TxnID    uuid.UUID
+	TxnID    uuid.UUID // the draft's ID for the p actions; it becomes the transaction's
 	Category string
 	Remember bool
+	Seen     int64
 }
 
 // encode builds the callback_data string for c.
@@ -49,9 +60,11 @@ func (c callback) encode() (string, error) {
 	var data string
 
 	switch c.Action {
-	case actApprove, actPick:
+	case actAdd:
+		data = fmt.Sprintf("%s:%s:%d", c.Action, c.TxnID, c.Seen)
+	case actApprove, actPick, actDraftPick, actCancel:
 		data = c.Action + ":" + c.TxnID.String()
-	case actSet, actRemember:
+	case actSet, actRemember, actDraftSet:
 		if c.Category == "" {
 			return "", fmt.Errorf("%s with empty category: %w", c.Action, errBadCallback)
 		}
@@ -96,11 +109,18 @@ func parseCallback(data string) (callback, error) {
 
 	c := callback{Action: action, TxnID: id}
 	switch action {
-	case actApprove, actPick:
+	case actAdd:
+		count, ok := strings.CutPrefix(tail, ":")
+		seen, err := strconv.ParseUint(count, 10, 32)
+		if !ok || err != nil {
+			return callback{}, fmt.Errorf("%s: count: %w", action, errBadCallback)
+		}
+		c.Seen = int64(seen)
+	case actApprove, actPick, actDraftPick, actCancel:
 		if tail != "" {
 			return callback{}, fmt.Errorf("%s: trailing data: %w", action, errBadCallback)
 		}
-	case actSet:
+	case actSet, actDraftSet:
 		category, ok := strings.CutPrefix(tail, ":")
 		if !ok || category == "" {
 			return callback{}, fmt.Errorf("%s: category: %w", action, errBadCallback)
@@ -166,6 +186,11 @@ func cardKeyboard(txn db.GetTransactionForReviewRow) (*telegram.InlineKeyboardMa
 
 // categoryKeyboard lists categories two per row, each tap sending s:<txn>:<category>.
 func categoryKeyboard(txnID uuid.UUID, categories []string) (*telegram.InlineKeyboardMarkup, error) {
+	return pickerKeyboard(actSet, txnID, categories)
+}
+
+// pickerKeyboard is categoryKeyboard for either kind of card: action is actSet or actDraftSet.
+func pickerKeyboard(action string, id uuid.UUID, categories []string) (*telegram.InlineKeyboardMarkup, error) {
 	if len(categories) == 0 {
 		return nil, errors.New("no categories to pick from")
 	}
@@ -174,11 +199,11 @@ func categoryKeyboard(txnID uuid.UUID, categories []string) (*telegram.InlineKey
 	for chunk := range slices.Chunk(categories, 2) {
 		row := make([]telegram.InlineKeyboardButton, 0, len(chunk))
 		for _, name := range chunk {
-			b, err := button(name, callback{Action: actSet, TxnID: txnID, Category: name})
+			b, err := button(name, callback{Action: action, TxnID: id, Category: name})
 			if err != nil {
 				return nil, fmt.Errorf("category %q: %w", name, err)
 			}
-			if _, err := (callback{Action: actRemember, TxnID: txnID, Category: name, Remember: true}).encode(); err != nil {
+			if _, err := (callback{Action: actRemember, TxnID: id, Category: name, Remember: true}).encode(); err != nil {
 				return nil, fmt.Errorf("category %q: %w", name, err)
 			}
 			row = append(row, b)

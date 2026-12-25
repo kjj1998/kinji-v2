@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
@@ -16,7 +17,8 @@ const helpText = "<b>Kinji</b>\n" +
 	"/review: transactions waiting for review\n" +
 	"/spend: spending this month\n" +
 	"/spend last-month: spending last month\n" +
-	"Or just ask, e.g. did I spend more on food than last month?"
+	"Or just ask, e.g. did I spend more on food than last month?\n" +
+	"To add a payment, type it, e.g. lunch 8.50 cash"
 
 // failedText is sent when a command fails, so the user isn't left waiting.
 const failedText = "Something went wrong. Try again in a bit."
@@ -59,7 +61,11 @@ func (h *Handler) handleMessage(ctx context.Context, userID uuid.UUID, updateID 
 		if text == "" || strings.HasPrefix(text, "/") {
 			return h.send(ctx, msg.Chat.ID, helpText, nil)
 		}
-		err = h.answerQuestion(ctx, userID, msg.Chat.ID, updateID, text)
+		sent := h.Now()
+		if msg.Date > 0 {
+			sent = time.Unix(msg.Date, 0)
+		}
+		err = h.answerQuestion(ctx, userID, msg.Chat.ID, updateID, text, sent)
 	}
 
 	if err != nil {

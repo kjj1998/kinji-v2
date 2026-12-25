@@ -408,7 +408,7 @@ func TestQuestionNeverLogsText(t *testing.T) {
 }
 
 func TestHelpMentionsQuestions(t *testing.T) {
-	if !strings.HasSuffix(helpText, "\nOr just ask, e.g. did I spend more on food than last month?") {
+	if !strings.Contains(helpText, "\nOr just ask, e.g. did I spend more on food than last month?") {
 		t.Errorf("helpText = %q", helpText)
 	}
 }

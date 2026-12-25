@@ -27,6 +27,7 @@ type Update struct {
 type Message struct {
 	MessageID int64  `json:"message_id"`
 	From      *User  `json:"from"`
+	Date      int64  `json:"date"` // when it was sent, in Unix seconds
 	Chat      Chat   `json:"chat"`
 	Text      string `json:"text"`
 }

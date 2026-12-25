@@ -38,6 +38,8 @@ var (
 	currencyWord = regexp.MustCompile(`(?i)(\d) ?(us dollars?|singapore dollars?|euros?|pounds?|ringgit|baht|yen|yuan|renminbi|rupiah|rupees?)\b`)
 )
 
+var digitWords = map[string]int64{"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+
 // currencies are the codes read as money beside any number, in any case. Others count only in
 // capitals beside an amount with cents, or "Dec 24" and "MRT 3" would look like money.
 var currencies = map[string]bool{
@@ -310,8 +312,14 @@ func verified(text string, questions []string, results []Result) bool {
 	if strings.ContainsFunc(text, func(r rune) bool { return r > unicode.MaxASCII && unicode.IsNumber(r) }) {
 		return false
 	}
-	if inWords.MatchString(text) {
-		return false
+	for _, w := range inWords.FindAllString(text, -1) {
+		// Asking back in the user's words, "your share of the three way split?", claims nothing.
+		// So does "the two coffees" for "2 coffees".
+		w = strings.ToLower(w)
+		typed := strings.Contains(familiar, w) || digitWords[w] != 0 && known.plain[digitWords[w]*100]
+		if len(results) > 0 || !typed {
+			return false
+		}
 	}
 	for _, n := range figures(text) {
 		if !known.has(n) {

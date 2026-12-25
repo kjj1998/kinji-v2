@@ -43,9 +43,11 @@ func (h *Handler) handleTap(ctx context.Context, userID uuid.UUID, q *telegram.C
 		toast, err = h.tapRemember(ctx, userID, q.Message, cb)
 	case actMore:
 		toast, err = h.tapMore(ctx, userID, q.Message)
+	case actAdd, actDraftPick, actDraftSet, actCancel:
+		toast, err = h.tapDraft(ctx, userID, q.Message, cb)
 	}
 
-	if err != nil {
+	if err != nil && toast == "" { // a tap that worked but couldn't redraw its card says it worked
 		toast = tapToast(err)
 	}
 	answerErr := h.Sender.AnswerCallbackQuery(ctx, q.ID, toast)

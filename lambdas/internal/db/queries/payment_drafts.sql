@@ -43,11 +43,6 @@ UPDATE payment_drafts
 SET message_id = sqlc.arg(message_id)::bigint
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
--- name: SetDraftMatches :exec
-UPDATE payment_drafts
-SET matches = sqlc.arg(matches)
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
-
 -- name: SetDraftCategory :exec
 UPDATE payment_drafts
 SET category = sqlc.arg(category)::text

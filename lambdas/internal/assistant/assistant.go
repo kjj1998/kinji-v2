@@ -1,6 +1,7 @@
 // Package assistant answers typed questions about spending (design.md section 3, stage 3). The
 // model picks searches, Go checks and runs them, and the model reads the results and searches
-// again or answers. It only reads, and it knows nothing about Telegram, so the eval runs it
+// again or answers. A payment the user typed is only checked and handed back, for them to confirm:
+// this package writes nothing (payment.go). It knows nothing about Telegram, so the eval runs it
 // directly and an MCP server could offer the same tools later.
 //
 // Nothing here is logged. Errors never contain the question, the arguments or the results.
@@ -43,7 +44,7 @@ type Service interface {
 	Compare(ctx context.Context, userID uuid.UUID, f review.Filter, earlier review.Period) ([]db.CompareSpendingRow, error)
 	CompareGroups(ctx context.Context, userID uuid.UUID, f review.Filter, earlier review.Period, by review.GroupBy) ([]db.CompareSpendingGroupsRow, error)
 	Income(ctx context.Context, userID uuid.UUID, p review.Period) ([]db.IncomeTotalRow, error)
-	ExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error)
+	PaymentCategories(ctx context.Context) ([]db.ListCategoriesRow, error)
 }
 
 var _ Service = (*review.Service)(nil)
@@ -54,7 +55,7 @@ type Assistant struct {
 	Now     func() time.Time
 }
 
-// Search is one search that ran, with its checked arguments.
+// Search is one tool call that worked, a search or a proposed payment, with its checked arguments.
 type Search struct {
 	Tool string          `json:"tool"`
 	Args json.RawMessage `json:"args"`
@@ -70,6 +71,7 @@ type Turn struct {
 
 type Question struct {
 	Text    string
+	At      time.Time                 // when it was sent; now if zero
 	History []Turn                    // oldest first
 	Working func(ctx context.Context) // called before each LLM call; may be nil
 }
@@ -79,36 +81,50 @@ type Stats struct {
 	LLMCalls                  int
 	Tools                     []string // in order; "unknown" for a name the model made up
 	InputTokens, OutputTokens int64
-	Dropped                   bool // the sentence failed its check (verify.go)
+	Payments                  int  // proposed
+	OverLimit                 bool // the user typed more payments than the limit
+	Dropped                   bool // the sentence failed its check (verify.go, claimsSaved)
 	HitLimit                  bool
 }
 
-// Answer is a sentence, results to show under it, or both; never neither.
+// Answer is a sentence, results to show under it, payments to confirm, or several of these; never
+// none.
 type Answer struct {
 	Text     string // plain text, not escaped
 	Show     []Result
+	Payments []Proposal
 	Searches []Search
 	Stats    Stats
 }
 
 // Answer answers one question for userID. On an error only Stats is set.
 func (a *Assistant) Answer(ctx context.Context, userID uuid.UUID, q Question) (Answer, error) {
-	rows, err := a.Service.ExpenseCategories(ctx)
+	rows, err := a.Service.PaymentCategories(ctx)
 	if err != nil {
 		return Answer{}, err
 	}
-	var categories []llm.Category
-	var names []string
+	var spending, all []string
 	for _, r := range rows {
-		categories = append(categories, llm.Category{Name: r.Name, Description: r.Description, Type: "expense"})
-		names = append(names, r.Name)
+		all = append(all, r.Name)
+		if r.Type == "expense" {
+			spending = append(spending, r.Name)
+		}
+	}
+	questions := []string{q.Text}
+	for _, turn := range q.History {
+		questions = append(questions, turn.Question)
 	}
 
+	now := q.At
+	if now.IsZero() {
+		now = a.Now()
+	}
 	var (
-		system   = instructions(categories, a.Now())
+		system   = instructions(rows, now)
 		messages = conversation(q)
-		tools    = append(searchTools(names), replyTool())
+		tools    = append(searchTools(spending), paymentTool(all), replyTool())
 		results  []Result
+		payments []Proposal
 		searches []Search
 		stats    Stats
 		ids      = map[string]bool{} // tool call IDs seen
@@ -131,7 +147,7 @@ func (a *Assistant) Answer(ctx context.Context, userID uuid.UUID, q Question) (A
 		stats.OutputTokens += reply.OutputTokens
 
 		if len(reply.ToolCalls) == 0 {
-			return finish(q, replyArgs{Text: &reply.Text}, results, searches, stats), nil
+			return finish(questions, replyArgs{Text: &reply.Text}, results, payments, searches, stats), nil
 		}
 
 		// Replies on the last call count even beside a search, which can't run any more.
@@ -142,6 +158,7 @@ func (a *Assistant) Answer(ctx context.Context, userID uuid.UUID, q Question) (A
 		}
 
 		messages = append(messages, llm.Message{Role: llm.RoleAssistant, Text: reply.Text, ToolCalls: calls})
+		earlier := len(payments)
 		for _, call := range calls {
 			var text string
 			switch {
@@ -151,20 +168,46 @@ func (a *Assistant) Answer(ctx context.Context, userID uuid.UUID, q Question) (A
 			case call.Name == toolReply:
 				args, err := decodeReply(call.Arguments)
 				if err == nil {
-					return finish(q, args, results, searches, stats), nil
+					return finish(questions, args, results, payments, searches, stats), nil
 				}
 				text = err.Error()
 
 			case last:
-				text = "No more searches: the limit is reached."
+				text = "Not run: the limit is reached. Only reply works now."
+
+			case call.Name == AddPayment:
+				stats.Tools = append(stats.Tools, AddPayment)
+				if len(payments) == maxPayments {
+					stats.OverLimit = true
+					text = "Not shown: the limit of 5 payments is reached. The user can send the rest in another message."
+					break
+				}
+				p, search, err := proposal(call.Arguments, rows, questions, now)
+				var bad badCall
+				if errors.As(err, &bad) {
+					text = bad.Error()
+					break
+				}
+				if err != nil {
+					return Answer{Stats: stats}, fmt.Errorf("assistant: %w", err)
+				}
+				// Two alike in one go are two payments. Later on, the model is repeating itself.
+				if slices.ContainsFunc(payments[:earlier], func(old Proposal) bool { return sameProposal(old, p) }) {
+					text = "Already shown to the user."
+					break
+				}
+				payments = append(payments, p)
+				searches = append(searches, search)
+				stats.Payments++
+				text = proposedText
 
 			default:
 				stats.Tools = append(stats.Tools, loggable(call.Name))
-				if len(searches) == maxSearches {
+				if len(results) == maxSearches {
 					text = "Not run: the search limit is reached. Reply with what you have."
 					break
 				}
-				result, search, err := a.run(ctx, userID, call, names)
+				result, search, err := a.run(ctx, userID, call, spending)
 				var bad badCall
 				if errors.As(err, &bad) {
 					text = bad.Error()
@@ -182,17 +225,20 @@ func (a *Assistant) Answer(ctx context.Context, userID uuid.UUID, q Question) (A
 	}
 
 	stats.HitLimit = true
-	if len(results) > 0 {
+	if len(results) > 0 || len(payments) > 0 {
 		noText := ""
-		return finish(q, replyArgs{Text: &noText}, results, searches, stats), nil
+		return finish(questions, replyArgs{Text: &noText}, results, payments, searches, stats), nil
 	}
 	return Answer{Stats: stats}, ErrLimit
 }
 
 // finish checks the model's sentence and picks the results to show. If anything was found, at
 // least one result is shown, so a sentence is never the only evidence for itself.
-func finish(q Question, args replyArgs, results []Result, searches []Search, stats Stats) Answer {
-	answer := Answer{Text: capText(strings.TrimSpace(*args.Text)), Searches: searches, Stats: stats}
+func finish(questions []string, args replyArgs, results []Result, payments []Proposal, searches []Search, stats Stats) Answer {
+	// Beside a card alone, only what the user still has to answer is worth saying.
+	text, dropped := withoutClaims(strings.TrimSpace(*args.Text), len(payments) > 0 && len(results) == 0)
+	stats.Dropped = dropped
+	answer := Answer{Text: capText(text), Payments: payments, Searches: searches, Stats: stats}
 
 	picked := map[int]bool{}
 	for _, n := range args.Show {
@@ -205,15 +251,11 @@ func finish(q Question, args replyArgs, results []Result, searches []Search, sta
 		answer.Show = results[len(results)-1:]
 	}
 
-	questions := []string{q.Text}
-	for _, turn := range q.History {
-		questions = append(questions, turn.Question)
-	}
 	if !verified(answer.Text, questions, results) {
 		answer.Text = ""
 		answer.Stats.Dropped = true
 	}
-	if answer.Text == "" && len(answer.Show) == 0 {
+	if answer.Text == "" && len(answer.Show) == 0 && len(payments) == 0 {
 		answer.Text = noAnswerText
 	}
 	return answer
@@ -257,15 +299,21 @@ func conversation(q Question) []llm.Message {
 
 		show, sent := []int{}, "Sent."
 		if len(turn.Searches) > 0 {
-			sent = "Sent, with the figures under it."
 			var calls []llm.ToolCall
 			for j, s := range turn.Searches {
 				calls = append(calls, llm.ToolCall{ID: fmt.Sprintf("past_%d_%d", i+1, j+1), Name: s.Tool, Arguments: string(s.Args)})
-				show = append(show, j+1)
+				if s.Tool != AddPayment {
+					show = append(show, len(show)+1)
+					sent = "Sent, with the figures under it."
+				}
 			}
 			messages = append(messages, llm.Message{Role: llm.RoleAssistant, ToolCalls: calls})
 			for _, c := range calls {
-				messages = append(messages, llm.Message{Role: llm.RoleTool, ToolCallID: c.ID, Text: "Found, and shown to the user."})
+				text := "Found, and shown to the user."
+				if c.Name == AddPayment {
+					text = "Shown to the user to confirm. Saved only if they tapped Add."
+				}
+				messages = append(messages, llm.Message{Role: llm.RoleTool, ToolCallID: c.ID, Text: text})
 			}
 		}
 
@@ -285,7 +333,7 @@ func asked(text string) llm.Message {
 // loggable is a tool's name if it is one of ours.
 func loggable(name string) string {
 	switch name {
-	case toolTotal, toolList, toolBreakdown, toolCompare, toolIncome:
+	case toolTotal, toolList, toolBreakdown, toolCompare, toolIncome, AddPayment:
 		return name
 	}
 	return "unknown"

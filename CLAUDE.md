@@ -16,7 +16,8 @@ why, what was rejected, and what is still open. Update it when a decision change
   - `enrich`: SQS consumer. Parses and categorizes events with an LLM, writes transactions.
   - `sweeper`: EventBridge Scheduler job. Re-queues events stuck in `pending`.
   - `bot`: Function URL that Telegram calls (webhook). The review bot: `/review`, buttons, `/spend`,
-    and typed questions answered by a read-only LLM assistant (`internal/assistant`).
+    and typed questions answered by an LLM assistant (`internal/assistant`). The assistant never writes:
+    a payment typed to it becomes a card, saved only when the user taps Add.
     Also consumes the review-alerts queue: enrich sends one alert per `needs_review` transaction,
     and the bot sends its card.
 - **Queues:** SQS standard queues, each with a dead-letter queue: `enrich` (capture events) and
@@ -110,8 +111,8 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o b
 bash scripts/with-db.sh go test ./internal/dbtest/   # the bot's SQL on a throwaway Postgres (Docker + goose)
 ```
 
-The bot eval asks the assistant 30 fixed questions, 3 times each, with the real model and invented
-data. Run it after changing the assistant's instructions, tools or model. It makes about 200 paid LLM
+The bot eval asks the assistant 51 fixed questions and payments, 3 times each, with the real model and invented
+data. Run it after changing the assistant's instructions, tools or model. It makes about 330 paid LLM
 calls, so it isn't in CI; results go to `lambdas/build/eval-bot.json`. `-case 14` runs one question,
 `-model <id>` tries another model:
 

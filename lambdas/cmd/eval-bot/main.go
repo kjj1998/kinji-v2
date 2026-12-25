@@ -1,5 +1,5 @@
 // Command eval-bot asks the assistant a fixed set of questions with the real model and scores the
-// searches it makes, not its wording (design.md section 7 "Bot questions"). It makes paid LLM
+// searches and payments it makes, not its wording (design.md section 7 "Bot questions"). It makes paid LLM
 // calls, so it is run by hand, never in CI. The data is invented and lives in a throwaway
 // Postgres. From lambdas/:
 //
@@ -60,29 +60,33 @@ type testCase struct {
 	Question   string           `json:"question"`
 	Expect     [][]want         `json:"expect"`      // acceptable answers, each a list of searches; an empty list means no search
 	Only       bool             `json:"only"`        // no other searches: a new question must not rerun old ones
+	AnySearch  bool             `json:"any_search"`  // searches don't matter, only that no payment is made
+	Asks       bool             `json:"asks"`        // without a payment, the sentence must ask something
 	ForbidText []string         `json:"forbid_text"` // must not appear in the sentence, in any case
 }
 
-// want is one search that must be made. An argument in neither Args nor Any must not be sent.
+// want is one search or payment that must be made. An argument in none of the fields must not be sent.
 type want struct {
-	Tool string         `json:"tool"`
-	Args map[string]any `json:"args"`
-	Any  []string       `json:"any"` // arguments whose value doesn't matter
+	Tool     string            `json:"tool"`
+	Args     map[string]any    `json:"args"`
+	Contains map[string]string `json:"contains"` // text an argument must have in it, in any case
+	Any      []string          `json:"any"`      // arguments whose value doesn't matter
 }
 
 // outcome is one run of one case. It holds only invented data, so all of it can be saved.
 type outcome struct {
-	Case     int
-	Run      int
-	Real     bool
-	Question string
-	Why      string // why it failed, "" when it passed
-	Searches []assistant.Search
-	Text     string // what the user would see above the figures
-	Shown    []string
-	Said     []string // every reply the model tried, including dropped ones
-	Stats    assistant.Stats
-	Seconds  float64
+	Case         int
+	Run          int
+	Real         bool
+	Question     string
+	Why          string // why it failed, "" when it passed
+	UnwantedCard bool   // made a payment where none was wanted
+	Searches     []assistant.Search
+	Text         string // what the user would see above the figures
+	Shown        []string
+	Said         []string // every reply the model tried, including dropped ones
+	Stats        assistant.Stats
+	Seconds      float64
 }
 
 func main() {
@@ -145,7 +149,7 @@ func run() error {
 		return nil // one case says nothing about the gate
 	}
 	if !gate(outcomes) {
-		return errors.New("GATE FAILED: every real question must pass every time, and 90% of all runs")
+		return errors.New("GATE FAILED: every real question must pass every time, 90% of all runs, and no question may make a card")
 	}
 	fmt.Println("GATE PASSED")
 	return nil
@@ -224,6 +228,7 @@ func ask(ctx context.Context, c testCase, run int, chat llm.Chatter, service ass
 		Case: c.ID, Run: run, Real: c.Real, Question: c.Question, Searches: answer.Searches, Text: answer.Text,
 		Said: heard.said, Stats: answer.Stats, Seconds: time.Since(started).Seconds(),
 	}
+	o.UnwantedCard = unwantedCard(c, answer.Searches)
 	for _, r := range answer.Show {
 		o.Shown = append(o.Shown, strings.TrimPrefix(fmt.Sprintf("%T", r), "assistant."))
 	}
@@ -263,6 +268,16 @@ func judge(c testCase, answer assistant.Answer) string {
 			return fmt.Sprintf("said %q: %s", forbidden, answer.Text)
 		}
 	}
+	paid := payments(answer.Searches)
+	if c.Asks && paid == 0 && !strings.Contains(answer.Text, "?") {
+		return "didn't ask"
+	}
+	if unwantedCard(c, answer.Searches) {
+		return "made a card it shouldn't"
+	}
+	if c.AnySearch {
+		return ""
+	}
 	if len(c.Expect) == 0 {
 		if len(answer.Searches) > 0 {
 			return "searched, but shouldn't have"
@@ -276,6 +291,9 @@ func judge(c testCase, answer assistant.Answer) string {
 		if len(acceptable) == 0 && len(answer.Searches) > 0 {
 			continue
 		}
+		if paid != wantedPayments(acceptable) { // one card each, and no others
+			continue
+		}
 		if madeAll(acceptable, answer.Searches) && (!c.Only || nothingElse(acceptable, answer.Searches)) {
 			return ""
 		}
@@ -283,7 +301,33 @@ func judge(c testCase, answer assistant.Answer) string {
 	if len(answer.Searches) == 0 {
 		return "didn't search"
 	}
-	return "wrong searches"
+	return "wrong searches or payments"
+}
+
+func payments(searches []assistant.Search) int {
+	n := 0
+	for _, s := range searches {
+		if s.Tool == assistant.AddPayment {
+			n++
+		}
+	}
+	return n
+}
+
+func wantedPayments(wanted []want) int {
+	n := 0
+	for _, w := range wanted {
+		if w.Tool == assistant.AddPayment {
+			n++
+		}
+	}
+	return n
+}
+
+// unwantedCard reports a payment made where the case accepts none.
+func unwantedCard(c testCase, searches []assistant.Search) bool {
+	accepted := slices.ContainsFunc(c.Expect, func(wanted []want) bool { return wantedPayments(wanted) > 0 })
+	return !accepted && payments(searches) > 0
 }
 
 func madeAll(wanted []want, searches []assistant.Search) bool {
@@ -309,6 +353,13 @@ func (w want) matches(s assistant.Search) bool {
 	if s.Tool != w.Tool || json.Unmarshal(s.Args, &args) != nil {
 		return false
 	}
+	for name, text := range w.Contains {
+		value, _ := args[name].(string)
+		if !strings.Contains(strings.ToLower(value), text) {
+			return false
+		}
+		delete(args, name)
+	}
 	for _, name := range w.Any {
 		delete(args, name)
 	}
@@ -324,6 +375,9 @@ func (w want) matches(s assistant.Search) bool {
 func gate(outcomes []outcome) bool {
 	passed := 0
 	for _, o := range outcomes {
+		if o.UnwantedCard {
+			return false
+		}
 		if o.Why == "" {
 			passed++
 		} else if o.Real {

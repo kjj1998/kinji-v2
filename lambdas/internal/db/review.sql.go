@@ -396,38 +396,6 @@ func (q *Queries) ListCategoryNames(ctx context.Context) ([]ListCategoryNamesRow
 	return items, nil
 }
 
-const listExpenseCategories = `-- name: ListExpenseCategories :many
-SELECT name, description 
-FROM categories 
-WHERE type = 'expense' 
-ORDER BY name
-`
-
-type ListExpenseCategoriesRow struct {
-	Name        string
-	Description string
-}
-
-func (q *Queries) ListExpenseCategories(ctx context.Context) ([]ListExpenseCategoriesRow, error) {
-	rows, err := q.db.Query(ctx, listExpenseCategories)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListExpenseCategoriesRow
-	for rows.Next() {
-		var i ListExpenseCategoriesRow
-		if err := rows.Scan(&i.Name, &i.Description); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPendingReviews = `-- name: ListPendingReviews :many
 SELECT id, occurred_at, merchant_raw, merchant, amount_cents, currency, direction,
        category, card, confidence, notes

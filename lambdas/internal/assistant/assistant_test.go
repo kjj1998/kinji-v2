@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/llm"
 )
 
@@ -75,8 +76,8 @@ func TestAnswerOneSearch(t *testing.T) {
 	if last := first.Messages[len(first.Messages)-1]; last.Role != llm.RoleUser || !strings.Contains(last.Text, question) {
 		t.Errorf("last message = %+v", last)
 	}
-	if len(first.Tools) != 6 {
-		t.Errorf("%d tools offered, want 6", len(first.Tools))
+	if len(first.Tools) != 7 {
+		t.Errorf("%d tools offered, want 7", len(first.Tools))
 	}
 	if text := toolText(t, chat.Requests[1], "1"); !strings.HasPrefix(text, "Result 1.") || !strings.Contains(text, "$15.00") {
 		t.Errorf("tool message = %q", text)
@@ -147,7 +148,7 @@ func TestLastCallOffersOnlyReply(t *testing.T) {
 	if !got.Stats.HitLimit || got.Stats.LLMCalls != 4 || len(got.Show) != 1 || got.Text != "" {
 		t.Errorf("answer = %+v, want the last figures alone", got)
 	}
-	for i, want := range []int{6, 6, 6, 1} {
+	for i, want := range []int{7, 7, 7, 1} {
 		if n := len(chat.Requests[i].Tools); n != want {
 			t.Errorf("request %d offered %d tools, want %d", i+1, n, want)
 		}
@@ -164,8 +165,8 @@ func TestLastCallOffersOnlyReply(t *testing.T) {
 func TestLastCallTakesTheReply(t *testing.T) {
 	search := calls(call("1", "spending_total", totalArgs))
 	a, _, _ := newTest(search, search, search,
-		calls(call("4", "spending_total", totalArgs), call("5", "reply", `{"text":"Done.","show":[1]}`)))
-	if got := mustAsk(t, a); got.Text != "Done." || len(got.Show) != 1 {
+		calls(call("4", "spending_total", totalArgs), call("5", "reply", `{"text":"Here it is.","show":[1]}`)))
+	if got := mustAsk(t, a); got.Text != "Here it is." || len(got.Show) != 1 {
 		t.Errorf("answer = %+v", got)
 	}
 }
@@ -422,7 +423,7 @@ func TestInstructionsDates(t *testing.T) {
 		}},
 	}
 	for _, tc := range tests {
-		text := instructions([]llm.Category{{Name: "Food", Description: "Meals", Type: "expense"}}, tc.now)
+		text := instructions([]db.ListCategoriesRow{{Name: "Food", Description: "Meals", Type: "expense"}}, tc.now)
 		for _, want := range append(tc.want, "Food", "Meals") {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s: instructions don't contain %q", tc.now, want)

@@ -115,7 +115,8 @@ figures are sent separately, and the figures don't include the unsaved payment. 
 
 Go looks for transactions of the same user, amount, currency and direction, from the day before to
 the day after, whatever their status. It shows the closest up to 3. It only warns: two $1.60 bus
-rides are normal. The check runs when the card is made and **again on Add**: if a new match has
+rides are normal. The Add button carries the number of matches its card showed, so a quick double tap
+can't skip a new warning. The check runs when the card is made and **again on Add**: if a new match has
 appeared since, the card is redrawn with the warning and needs another tap. *(My call.)*
 
 ### Corrections
@@ -144,7 +145,7 @@ New table `payment_drafts`, migration `00014`:
 | `user_id` | references `users`, deleted with the user |
 | `chat_id`, `message_id` | the card, so it can be marked "Replaced" |
 | `occurred_at`, `merchant`, `amount_cents`, `currency`, `direction`, `category`, `notes` | as in `transactions` |
-| `matches` | how many likely duplicates the card shows |
+| `matches` | how many likely duplicates the card first showed (a record; Add compares the button's count) |
 | `state` | open, added, cancelled or replaced |
 | `created_at` | timestamptz |
 

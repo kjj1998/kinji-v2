@@ -66,10 +66,13 @@ func (f *fakeService) CompareGroups(_ context.Context, u uuid.UUID, fl review.Fi
 func (f *fakeService) Income(_ context.Context, u uuid.UUID, p review.Period) ([]db.IncomeTotalRow, error) {
 	return f.income, f.add(query{name: "Income", user: u, filter: review.Filter{Period: p}})
 }
-func (f *fakeService) ExpenseCategories(context.Context) ([]db.ListExpenseCategoriesRow, error) {
-	return []db.ListExpenseCategoriesRow{
-		{Name: "Food", Description: "Restaurants and hawker centres"},
-		{Name: "Transport", Description: "Rides and trains"},
+func (f *fakeService) PaymentCategories(context.Context) ([]db.ListCategoriesRow, error) {
+	return []db.ListCategoriesRow{
+		{Name: "Credit", Description: "Cashback", Type: "credit"},
+		{Name: "Food", Description: "Restaurants and hawker centres", Type: "expense"},
+		{Name: "Income", Description: "Salary", Type: "income"},
+		{Name: "Transfer", Description: "Between own accounts", Type: "transfer"},
+		{Name: "Transport", Description: "Rides and trains", Type: "expense"},
 	}, nil
 }
 

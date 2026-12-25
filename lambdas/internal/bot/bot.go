@@ -33,6 +33,13 @@ type Service interface {
 	ChangeCategory(ctx context.Context, userID, txnID uuid.UUID, category string, remember bool) error
 	RetrieveCategoryNames(ctx context.Context, direction string) ([]string, error)
 	GetSpendingForPeriod(ctx context.Context, userID uuid.UUID, p review.Period, category *string) (review.SpendingReport, error)
+
+	ProposePayment(ctx context.Context, userID uuid.UUID, chatID int64, p review.Payment, replaces *string, now time.Time) (review.Draft, *review.Draft, error)
+	SetDraftMessage(ctx context.Context, userID, draftID uuid.UUID, messageID int64) error
+	GetDraft(ctx context.Context, userID, draftID uuid.UUID) (review.Draft, error)
+	AddPayment(ctx context.Context, userID, draftID uuid.UUID, seen int64, now time.Time) error
+	CancelPayment(ctx context.Context, userID, draftID uuid.UUID) error
+	SetDraftCategory(ctx context.Context, userID, draftID uuid.UUID, category string) error
 }
 
 // Sender is the part of the Telegram client the bot calls.

@@ -276,23 +276,6 @@ func (q *Queries) SetDraftCategory(ctx context.Context, arg SetDraftCategoryPara
 	return err
 }
 
-const setDraftMatches = `-- name: SetDraftMatches :exec
-UPDATE payment_drafts
-SET matches = $1
-WHERE id = $2 AND user_id = $3
-`
-
-type SetDraftMatchesParams struct {
-	Matches int64
-	ID      uuid.UUID
-	UserID  uuid.UUID
-}
-
-func (q *Queries) SetDraftMatches(ctx context.Context, arg SetDraftMatchesParams) error {
-	_, err := q.db.Exec(ctx, setDraftMatches, arg.Matches, arg.ID, arg.UserID)
-	return err
-}
-
 const setDraftMessage = `-- name: SetDraftMessage :exec
 UPDATE payment_drafts
 SET message_id = $1::bigint

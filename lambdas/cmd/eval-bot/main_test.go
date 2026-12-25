@@ -47,6 +47,34 @@ func TestJudge(t *testing.T) {
 		{"none or one, another", testCase{Expect: [][]want{{}, {food}}}, assistant.Answer{Searches: []assistant.Search{grabRan}}, false},
 		{"forbidden text", testCase{Expect: [][]want{{food}}, ForbidText: []string{"x", "BANANA"}}, assistant.Answer{Text: "banana!", Searches: []assistant.Search{foodRan}}, false},
 	}
+	lunch := want{Tool: "add_payment", Args: map[string]any{"amount": "8.50"}, Contains: map[string]string{"merchant": "lunch"}, Any: []string{"note"}}
+	lunchRan := ran("add_payment", `{"amount":"8.50","merchant":"Lunch with Alex","note":"cash"}`)
+	kopiRan := ran("add_payment", `{"amount":"8.50","merchant":"Kopi"}`)
+	made := func(searches ...assistant.Search) assistant.Answer { return assistant.Answer{Searches: searches} }
+	for _, tc := range []struct {
+		name   string
+		c      testCase
+		answer assistant.Answer
+		pass   bool
+	}{
+		{"payment", testCase{Expect: [][]want{{lunch}}}, made(lunchRan), true},
+		{"payment without the text", testCase{Expect: [][]want{{lunch}}}, made(kopiRan), false},
+		{"payment without the argument", testCase{Expect: [][]want{{lunch}}}, made(ran("add_payment", `{"amount":"8.50"}`)), false},
+		{"extra payment", testCase{Expect: [][]want{{lunch}}}, made(lunchRan, kopiRan), false},
+		{"payment twice", testCase{Expect: [][]want{{lunch}}}, made(lunchRan, lunchRan), false},
+		{"payment beside a search", testCase{Expect: [][]want{{food}}}, made(foodRan, lunchRan), false},
+		{"payment and search", testCase{Expect: [][]want{{lunch, food}}}, made(lunchRan, foodRan), true},
+		{"payment not wanted", testCase{}, made(lunchRan), false},
+		{"any search, none", testCase{AnySearch: true}, assistant.Answer{Text: "That is up to you."}, true},
+		{"any search, one", testCase{AnySearch: true}, made(foodRan), true},
+		{"any search, payment", testCase{AnySearch: true}, made(lunchRan), false},
+		{"asks", testCase{Asks: true}, assistant.Answer{Text: "How much was it?"}, true},
+		{"doesn't ask", testCase{Asks: true}, assistant.Answer{Text: "Tell me more."}, false},
+		{"asks or adds, adds", testCase{Asks: true, Expect: [][]want{{}, {lunch}}}, made(lunchRan), true},
+		{"asks or adds, neither", testCase{Asks: true, Expect: [][]want{{}, {lunch}}}, assistant.Answer{Text: "Hello."}, false},
+	} {
+		tests = append(tests, tc)
+	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if why := judge(tc.c, tc.answer); (why == "") != tc.pass {
@@ -62,8 +90,8 @@ func TestCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 30 {
-		t.Errorf("%d cases, want 30", len(cases))
+	if len(cases) != 51 {
+		t.Errorf("%d cases, want 51", len(cases))
 	}
 	arguments := map[string]string{
 		"spending_total":     "start_date end_date category merchant",
@@ -71,8 +99,9 @@ func TestCases(t *testing.T) {
 		"spending_breakdown": "start_date end_date category merchant by",
 		"compare_spending":   "start_date end_date earlier_start_date earlier_end_date category merchant by",
 		"income_total":       "start_date end_date",
+		"add_payment":        "amount currency direction merchant category date note replaces",
 	}
-	categories := []string{"Food", "Transport", "Entertainment", "Shopping", "Personal Care"}
+	categories := []string{"Food", "Transport", "Entertainment", "Shopping", "Personal Care", "Groceries", "Transfer"}
 	check := func(id int, tool string, args map[string]any, any []string) {
 		known := strings.Fields(arguments[tool])
 		if known == nil {
@@ -108,6 +137,12 @@ func TestCases(t *testing.T) {
 		for _, answer := range c.Expect {
 			for _, w := range answer {
 				check(c.ID, w.Tool, w.Args, w.Any)
+				for name, text := range w.Contains {
+					if _, both := w.Args[name]; both || text != strings.ToLower(text) {
+						t.Errorf("case %d: contains %s is lower case, and not in args too", c.ID, name)
+					}
+					check(c.ID, w.Tool, map[string]any{name: text}, w.Any)
+				}
 			}
 		}
 		for _, turn := range c.History {
@@ -120,8 +155,8 @@ func TestCases(t *testing.T) {
 			}
 		}
 	}
-	if realOnes != 7 {
-		t.Errorf("%d real cases, want 7", realOnes)
+	if realOnes != 8 {
+		t.Errorf("%d real cases, want 8", realOnes)
 	}
 }
 
@@ -144,6 +179,26 @@ func TestGate(t *testing.T) {
 		if got := gate(outcomes(tc.real, tc.other)); got != tc.want {
 			t.Errorf("gate(%d real, %d other wrong) = %v, want %v", tc.real, tc.other, got, tc.want)
 		}
+	}
+}
+
+func TestGateRefusesUnwantedCards(t *testing.T) {
+	all := make([]outcome, 100)
+	if !gate(all) {
+		t.Fatal("a clean run must pass")
+	}
+	all[50] = outcome{Why: "wrong", UnwantedCard: true}
+	if gate(all) {
+		t.Error("one card for a question must fail the gate")
+	}
+}
+
+func TestUnwantedCard(t *testing.T) {
+	card := []assistant.Search{ran("add_payment", `{}`)}
+	lunch := testCase{Expect: [][]want{{}, {{Tool: "add_payment"}}}}
+	food := testCase{Expect: [][]want{{{Tool: "spending_total"}}}}
+	if !unwantedCard(food, card) || !unwantedCard(testCase{}, card) || unwantedCard(lunch, card) || unwantedCard(food, nil) {
+		t.Error("a card is unwanted only when the case expects no payment")
 	}
 }
 

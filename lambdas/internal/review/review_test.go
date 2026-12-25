@@ -47,7 +47,6 @@ type fakeStore struct {
 	spendingArgs []db.SpendingByCategoryParams
 	totalArgs    []db.SpendingTotalParams
 	countArgs    []db.CountPendingReviewsParams
-	expenseCats  []db.ListExpenseCategoriesRow
 	topRows      []db.TopTransactionsRow
 	topArgs      []db.TopTransactionsParams
 	listRows     []db.ListTransactionsRow
@@ -235,13 +234,6 @@ func (s *fakeStore) SpendingTotal(ctx context.Context, arg db.SpendingTotalParam
 		return nil, err
 	}
 	return slices.Clone(s.totals), nil
-}
-
-func (s *fakeStore) ListExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error) {
-	if err := s.hit("ListExpenseCategories"); err != nil {
-		return nil, err
-	}
-	return slices.Clone(s.expenseCats), nil
 }
 
 // TopTransactions records its params and returns topRows as set by the test; the SQL's

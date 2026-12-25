@@ -99,7 +99,7 @@ func TestProposePayment(t *testing.T) {
 func TestAddPayment(t *testing.T) {
 	e := newEnv(t)
 	d := e.propose(lunch(nil))
-	if err := e.service().AddPayment(t.Context(), e.me, d.ID, draftNow); err != nil {
+	if err := e.service().AddPayment(t.Context(), e.me, d.ID, 0, draftNow); err != nil {
 		t.Fatal(err)
 	}
 	if n := e.count(`SELECT count(*) FROM transactions WHERE id = $1 AND user_id = $2 AND occurred_at = $3
@@ -118,7 +118,7 @@ func TestAddPaymentTwice(t *testing.T) {
 	errs := make([]error, 10)
 	var wg sync.WaitGroup
 	for i := range errs {
-		wg.Go(func() { errs[i] = e.service().AddPayment(context.Background(), e.me, d.ID, draftNow) })
+		wg.Go(func() { errs[i] = e.service().AddPayment(context.Background(), e.me, d.ID, 0, draftNow) })
 	}
 	wg.Wait()
 
@@ -154,7 +154,7 @@ func TestAddPaymentRefused(t *testing.T) {
 		if tc.setup != nil {
 			tc.setup(d)
 		}
-		if err := e.service().AddPayment(t.Context(), tc.user, d.ID, tc.now); !errors.Is(err, tc.want) {
+		if err := e.service().AddPayment(t.Context(), tc.user, d.ID, 0, tc.now); !errors.Is(err, tc.want) {
 			t.Errorf("%s: err = %v, want %v", tc.name, err, tc.want)
 		}
 	}
@@ -162,7 +162,7 @@ func TestAddPaymentRefused(t *testing.T) {
 		t.Errorf("%d transactions saved, want none", n)
 	}
 	d := e.propose(lunch(nil))
-	if err := e.service().AddPayment(t.Context(), e.me, d.ID, draftNow.Add(24*time.Hour)); err != nil {
+	if err := e.service().AddPayment(t.Context(), e.me, d.ID, 0, draftNow.Add(24*time.Hour)); err != nil {
 		t.Errorf("at exactly a day: %v", err)
 	}
 }
@@ -214,17 +214,34 @@ func TestSimilar(t *testing.T) {
 func TestNewMatchNeedsAnotherTap(t *testing.T) {
 	e := newEnv(t)
 	e.seed(txn{merchant: "Known", cents: 850}, txn{merchant: "Known", cents: 850}, txn{merchant: "Known", cents: 850})
-	d := e.propose(lunch(nil)) // shows 3 already
+	d := e.propose(lunch(nil)) // shows 3
+	if d.MatchCount != 3 {
+		t.Fatalf("count = %d", d.MatchCount)
+	}
 
+	// However often the old card's button is tapped, it doesn't save.
 	e.seed(txn{merchant: "Bank message", cents: 850})
-	if err := e.service().AddPayment(t.Context(), e.me, d.ID, draftNow); !errors.Is(err, review.ErrNewMatches) {
-		t.Errorf("err = %v, want ErrNewMatches", err)
+	errs := make([]error, 5)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Go(func() { errs[i] = e.service().AddPayment(context.Background(), e.me, d.ID, d.MatchCount, draftNow) })
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if !errors.Is(err, review.ErrNewMatches) {
+			t.Errorf("err = %v, want ErrNewMatches", err)
+		}
 	}
 	if e.saved() != 4 {
 		t.Error("saved despite the new match")
 	}
-	if err := e.service().AddPayment(t.Context(), e.me, d.ID, draftNow); err != nil {
-		t.Errorf("second tap: %v", err)
+
+	redrawn, err := e.service().GetDraft(t.Context(), e.me, d.ID)
+	if err != nil || redrawn.MatchCount != 4 || len(redrawn.Matches) != 3 {
+		t.Fatalf("redrawn = %+v, %v", redrawn, err)
+	}
+	if err := e.service().AddPayment(t.Context(), e.me, d.ID, redrawn.MatchCount, draftNow); err != nil {
+		t.Errorf("the redrawn card's button: %v", err)
 	}
 }
 
@@ -236,6 +253,11 @@ func TestProposeReplaces(t *testing.T) {
 	}
 	older, latest, dinner := e.propose(lunch(nil)), e.propose(lunch(nil)), e.propose(lunch(func(p *review.Payment) { p.Merchant = "Dinner" }))
 
+	theirs, _, err := s.ProposePayment(t.Context(), e.other, 43, lunch(nil), nil, draftNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	fresh, replaced, err := change("lunch", draftNow.Add(30*time.Minute))
 	if err != nil || replaced == nil || replaced.ID != latest.ID || replaced.State != review.DraftReplaced {
 		t.Fatalf("replaced = %+v, err = %v; want the latest lunch", replaced, err)
@@ -243,8 +265,11 @@ func TestProposeReplaces(t *testing.T) {
 	if e.state(latest.ID) != review.DraftReplaced || e.state(older.ID) != review.DraftOpen || e.state(dinner.ID) != review.DraftOpen {
 		t.Error("the wrong card was closed")
 	}
+	if d, err := s.GetDraft(t.Context(), e.other, theirs.ID); err != nil || d.State != review.DraftOpen {
+		t.Errorf("another user's card: %+v, %v", d, err)
+	}
 
-	if err := s.AddPayment(t.Context(), e.me, fresh.ID, draftNow); err != nil {
+	if err := s.AddPayment(t.Context(), e.me, fresh.ID, 0, draftNow); err != nil {
 		t.Fatal(err)
 	}
 	e.exec(`UPDATE payment_drafts SET state = 'cancelled' WHERE id = $1`, older.ID)
@@ -318,7 +343,7 @@ func TestSetDraftCategory(t *testing.T) {
 	if err := s.SetDraftCategory(t.Context(), e.other, d.ID, "Food"); !errors.Is(err, review.ErrNotFound) {
 		t.Errorf("another user: err = %v", err)
 	}
-	if err := s.AddPayment(t.Context(), e.me, d.ID, draftNow); err != nil {
+	if err := s.AddPayment(t.Context(), e.me, d.ID, 0, draftNow); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetDraftCategory(t.Context(), e.me, d.ID, "Food"); !errors.Is(err, review.ErrDraftClosed) {
@@ -333,7 +358,7 @@ func TestCategoryDeletedUnderACard(t *testing.T) {
 	e.exec(`INSERT INTO categories (name, type, description) VALUES ($1, 'expense', '')`, name)
 	d := e.propose(lunch(func(p *review.Payment) { p.Category = &name }))
 	e.exec(`DELETE FROM categories WHERE name = $1`, name)
-	if err := e.service().AddPayment(t.Context(), e.me, d.ID, draftNow); !errors.Is(err, review.ErrNoCategory) {
+	if err := e.service().AddPayment(t.Context(), e.me, d.ID, 0, draftNow); !errors.Is(err, review.ErrNoCategory) {
 		t.Errorf("err = %v, want ErrNoCategory", err)
 	}
 }
@@ -390,7 +415,7 @@ func TestAddPaymentWaitsForAnotherTap(t *testing.T) {
 	}
 
 	added := make(chan error, 1)
-	go func() { added <- e.service().AddPayment(context.Background(), e.me, d.ID, draftNow) }()
+	go func() { added <- e.service().AddPayment(context.Background(), e.me, d.ID, 0, draftNow) }()
 	for deadline := time.Now().Add(5 * time.Second); e.count(`SELECT count(*) FROM pg_stat_activity
 		WHERE usename = 'bot_test' AND wait_event_type = 'Lock' AND query LIKE '%payment_drafts%'`) == 0; {
 		if time.Now().After(deadline) {

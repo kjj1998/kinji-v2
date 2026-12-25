@@ -13,6 +13,9 @@ import (
 	"github.com/kjj1998/kinji-v2/lambdas/internal/review"
 )
 
+// AddPayment is the tool behind Answer.Payments, as named in Answer.Searches.
+const AddPayment = "add_payment"
+
 const (
 	toolTotal     = "spending_total"
 	toolList      = "list_transactions"

@@ -148,27 +148,6 @@ func TestTopPassesFilter(t *testing.T) {
 	})
 }
 
-func TestExpenseCategories(t *testing.T) {
-	svc, s := newService()
-	s.expenseCats = []db.ListExpenseCategoriesRow{
-		{Name: "Food", Description: "Meals, groceries, drinks"},
-		{Name: "Shopping", Description: "Clothes, gadgets, household items"},
-	}
-
-	got, err := svc.ExpenseCategories(t.Context())
-	if err != nil {
-		t.Fatalf("ExpenseCategories: %v", err)
-	}
-	if !slices.Equal(got, s.expenseCats) {
-		t.Errorf("rows = %v, want the store's %v", got, s.expenseCats)
-	}
-
-	s.fail["ListExpenseCategories"] = errBoom
-	if _, err := svc.ExpenseCategories(t.Context()); !errors.Is(err, errBoom) {
-		t.Errorf("err = %v, want it to wrap errBoom", err)
-	}
-}
-
 func TestListClampsLimit(t *testing.T) {
 	tests := []struct {
 		limit int

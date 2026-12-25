@@ -113,12 +113,6 @@ WHERE t.user_id = sqlc.arg(user_id)
 ORDER BY t.occurred_at DESC, t.id DESC
 LIMIT sqlc.arg(row_limit);
 
--- name: ListExpenseCategories :many
-SELECT name, description 
-FROM categories 
-WHERE type = 'expense' 
-ORDER BY name;
-
 -- SpendingBreakdown is spending per category or per merchant, under SpendingTotal's rules. An
 -- empty group_name is payments without a merchant. At most 20 rows, shared between currencies from
 -- the biggest down, so a trip can't push out the rest; group_count is how many there are in all.

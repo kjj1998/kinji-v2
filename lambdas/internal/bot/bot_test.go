@@ -48,6 +48,8 @@ type categoryChange struct {
 // fakeService stands in for review.Service. Approve and ChangeCategory update the stored
 // row the way the SQL does, so a redraw after a tap shows the new state.
 type fakeService struct {
+	*fakeDrafts // payments_test.go
+
 	rows       map[uuid.UUID]db.GetTransactionForReviewRow
 	pending    review.PendingPage
 	report     review.SpendingReport
@@ -259,15 +261,19 @@ type testEnv struct {
 	links     *fakeLinks
 	assistant *fakeAssistant
 	turns     *fakeTurns
+	drafts    *fakeDrafts // part of svc
 	logs      *bytes.Buffer
 }
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
+	drafts := &fakeDrafts{drafts: map[uuid.UUID]review.Draft{}, errs: map[string]error{}, messages: map[uuid.UUID]int64{}}
 	e := &testEnv{
+		drafts: drafts,
 		svc: &fakeService{
-			rows: map[uuid.UUID]db.GetTransactionForReviewRow{},
-			errs: map[string]error{},
+			fakeDrafts: drafts,
+			rows:       map[uuid.UUID]db.GetTransactionForReviewRow{},
+			errs:       map[string]error{},
 		},
 		sender:    &fakeSender{},
 		links:     &fakeLinks{ids: map[int64]uuid.UUID{testTelegramID: testUserID}},

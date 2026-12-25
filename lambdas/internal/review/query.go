@@ -68,17 +68,6 @@ func (s *Service) Top(ctx context.Context, userID uuid.UUID, f Filter, highest b
 	return topTxnRows, nil
 }
 
-// ExpenseCategories is every expense category with its description, for the
-// assistant's instructions and its tools' category list.
-func (s *Service) ExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error) {
-	expenseCategoriesRow, err := s.Store.ListExpenseCategories(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list expense categories: %w", err)
-	}
-
-	return expenseCategoriesRow, nil
-}
-
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // escapeLike makes s safe inside an ILIKE pattern that uses ESCAPE '\': the backslash itself,

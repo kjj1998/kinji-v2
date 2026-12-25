@@ -35,7 +35,7 @@ var (
 	// ErrDraftClosed means the card was already added, cancelled or replaced.
 	ErrDraftClosed  = errors.New("payment draft is closed")
 	ErrDraftExpired = errors.New("payment draft has expired")
-	// ErrNewMatches means a likely duplicate appeared since the card was drawn. Adding again saves it.
+	// ErrNewMatches means a likely duplicate appeared since the card was drawn. Nothing is saved.
 	ErrNewMatches = errors.New("payment has new likely duplicates")
 	// ErrAlreadyAdded means a correction is for a payment that is already saved.
 	ErrAlreadyAdded = errors.New("payment is already saved")
@@ -59,6 +59,8 @@ type Draft struct {
 	State     string
 	MessageID *int64                      // nil until the card is sent
 	Matches   []db.SimilarTransactionsRow // at most 3, closest first; only for an open draft
+	// MatchCount is how many there are in all. The card's Add button carries it back.
+	MatchCount int64
 }
 
 // ProposePayment stores a payment as an open draft. A category the user chose for this merchant
@@ -99,7 +101,7 @@ func (s *Service) ProposePayment(ctx context.Context, userID uuid.UUID, chatID i
 		if err != nil {
 			return fmt.Errorf("create draft: %w", err)
 		}
-		draft = Draft{ID: id, Payment: p, State: DraftOpen, Matches: matches}
+		draft = Draft{ID: id, Payment: p, State: DraftOpen, Matches: matches, MatchCount: count}
 		return nil
 	})
 	if err != nil {
@@ -176,17 +178,18 @@ func (s *Service) GetDraft(ctx context.Context, userID, draftID uuid.UUID) (Draf
 
 	draft := toDraft(row)
 	if draft.State == DraftOpen {
-		if draft.Matches, _, err = similar(ctx, s.Store, userID, draftID, draft.Payment); err != nil {
+		if draft.Matches, draft.MatchCount, err = similar(ctx, s.Store, userID, draftID, draft.Payment); err != nil {
 			return Draft{}, err
 		}
 	}
 	return draft, nil
 }
 
-// AddPayment saves the draft as a transaction, once however often it is called.
-func (s *Service) AddPayment(ctx context.Context, userID, draftID uuid.UUID, now time.Time) error {
-	newMatches := false
-	err := s.Store.InTx(ctx, func(q TxQueries) error {
+// AddPayment saves the draft as a transaction, once however often it is called. seen is the
+// MatchCount of the card that was tapped: with more by now it returns ErrNewMatches. It comes from
+// the button, not the database, so a double tap can't pass for having read the new warning.
+func (s *Service) AddPayment(ctx context.Context, userID, draftID uuid.UUID, seen int64, now time.Time) error {
+	return s.Store.InTx(ctx, func(q TxQueries) error {
 		row, err := lockOpenDraft(ctx, q, userID, draftID)
 		if err != nil {
 			return err
@@ -202,13 +205,8 @@ func (s *Service) AddPayment(ctx context.Context, userID, draftID uuid.UUID, now
 		if err != nil {
 			return err
 		}
-		if count > row.Matches {
-			// Returning an error here would undo this, and the next tap would be refused again.
-			newMatches = true
-			if err := q.SetDraftMatches(ctx, db.SetDraftMatchesParams{Matches: count, ID: draftID, UserID: userID}); err != nil {
-				return fmt.Errorf("set draft matches: %w", err)
-			}
-			return nil
+		if count > seen {
+			return ErrNewMatches
 		}
 
 		err = q.InsertTypedPayment(ctx, db.InsertTypedPaymentParams{
@@ -225,10 +223,6 @@ func (s *Service) AddPayment(ctx context.Context, userID, draftID uuid.UUID, now
 		}
 		return nil
 	})
-	if err == nil && newMatches {
-		return ErrNewMatches
-	}
-	return err
 }
 
 // CancelPayment closes the draft without saving it.

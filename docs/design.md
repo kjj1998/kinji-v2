@@ -341,13 +341,25 @@ the review inbox until the web app exists, and is built before it. Built in stag
    - **Refused before storing or sending to the model:** anything that looks like a one-time code
      (`internal/otp`, shared with ingest), and questions over 500 characters.
    - **Logs:** update ID, tool names, counts, tokens, time and outcome. Never the text.
+   - **Adding payments** (Decided 2026-12-25, row 33; design in
+     `docs/superpowers/specs/2026-12-25-bot-add-payments-design.md`): "lunch 8.50 cash" gets a card
+     with Add, Change category and Cancel. The model only proposes, through the `add_payment` tool.
+     Go checks every field, and the amount must be a number the user typed. The payment waits in
+     `payment_drafts` and becomes a transaction only on the tap, once, with the draft's ID. It is
+     `confirmed` with no raw merchant, like one added on the web. The card warns when a payment of
+     the same amount exists from the day before to the day after; one that appears later needs a
+     second tap. Cards last a day. "Make it 9" replaces the card; a saved payment is changed on the
+     web. Go drops any sentence saying something was added or saved: only a card says that.
+     **Known gap:** a bank message that arrives after a payment was typed creates a second
+     transaction, because enrich doesn't compare payments yet (cross-source matching).
    - **Part 2, changes** ("approve all the Grab ones except #3"): every write is shown back with a
      Confirm button and runs only after the tap. Not designed yet (row 32).
 
 Design rules:
 
 - **No model-written SQL, and the model never touches the database.** The model only sees tool
-  descriptions and returns a request; Go validates the arguments and runs a fixed sqlc query.
+  descriptions and returns a request; Go validates the arguments and runs a fixed sqlc query, or
+  shows a card for the user to confirm.
   The user ID comes from the verified sender, never from the model. Postgres does all money
   math in integer cents; the model never does arithmetic.
 - **The bot formats records itself** (lists, review cards, confirmations), so amounts, merchant
@@ -377,7 +389,9 @@ Design rules:
   merchant_aliases; UPDATE only `status`, `merchant`, `category`, `notes`, `reviewed_at`,
   `updated_at` on transactions; INSERT and UPDATE on merchant_aliases; SELECT and
   INSERT on `telegram_links`; SELECT and DELETE on `telegram_link_codes`; SELECT, INSERT and DELETE
-  on `bot_turns`, and UPDATE of its `searches` and `reply`. Scoped to the linked user
+  on `bot_turns`, and UPDATE of its `searches` and `reply`; all four on `payment_drafts`, and INSERT on
+  transactions for the columns a typed payment fills. It can't change a saved amount or delete a
+  transaction. Scoped to the linked user
   in every query.
 - **Review alerts from enrich** (Decided 2026-12-15): a card in Telegram as soon as enrich writes a
   `needs_review` transaction, so captures get categorized on the spot instead of waiting for
@@ -660,7 +674,7 @@ Design in section 3 (Review bot).
 | 25 | Extraction eval on the corrected set | 21 | The section 7 extraction eval, with corrections as labels; also checks confidence calibration and sets the threshold |
 | 26 | Stage 3, part 1: read-only assistant | 23 | **Done 2026-12-24**, live, checked by the owner in Telegram (section 3 stage 3; `docs/superpowers/plans/2026-12-24-bot-assistant.md`). `00013_bot_turns.sql`, `internal/assistant` (loop, tools, reply check), `internal/llm.Chatter`, `cmd/eval-bot` (90 of 90 runs on Haiku), the bot's SQL tested on a throwaway Postgres in CI. Replaces stage 2's `QueryParser` |
 | 32 | Stage 3, part 2: changes by message | 26 | Approve, recategorize and rename from a typed message, each behind a Confirm button. Needs its own design |
-| 33 | Add payments by message | 26 | "Lunch $8.50 cash". Needs its own design |
+| 33 | Add payments by message | 26 | **Built 2026-12-25**, not deployed yet (section 3 stage 3; `docs/superpowers/plans/2026-12-25-bot-add-payments.md`). `00014_payment_drafts.sql`, the `add_payment` tool, cards in `internal/bot/payments.go`, 21 more eval cases (150 of 153 runs on Haiku, no unwanted card) |
 | 34 | Summaries and budgets | 26 | A weekly summary, category budgets and warnings. Needs its own design |
 
 ### Milestone 4: web app (Decided 2026-12-20)

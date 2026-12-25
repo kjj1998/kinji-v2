@@ -22,7 +22,6 @@ type Queries interface {
 	ListCategoryNames(ctx context.Context) ([]db.ListCategoryNamesRow, error)
 	SpendingByCategory(ctx context.Context, arg db.SpendingByCategoryParams) ([]db.SpendingByCategoryRow, error)
 	SpendingTotal(ctx context.Context, arg db.SpendingTotalParams) ([]db.SpendingTotalRow, error)
-	ListExpenseCategories(ctx context.Context) ([]db.ListExpenseCategoriesRow, error)
 	TopTransactions(ctx context.Context, arg db.TopTransactionsParams) ([]db.TopTransactionsRow, error)
 	ListTransactions(ctx context.Context, arg db.ListTransactionsParams) ([]db.ListTransactionsRow, error)
 	SpendingBreakdown(ctx context.Context, arg db.SpendingBreakdownParams) ([]db.SpendingBreakdownRow, error)
@@ -57,7 +56,6 @@ type DraftTxQueries interface {
 	CreateDraft(ctx context.Context, arg db.CreateDraftParams) error
 	LockDraft(ctx context.Context, arg db.LockDraftParams) (db.PaymentDraft, error)
 	CloseDraft(ctx context.Context, arg db.CloseDraftParams) (int64, error)
-	SetDraftMatches(ctx context.Context, arg db.SetDraftMatchesParams) error
 	SetDraftCategory(ctx context.Context, arg db.SetDraftCategoryParams) error
 	SimilarTransactions(ctx context.Context, arg db.SimilarTransactionsParams) ([]db.SimilarTransactionsRow, error)
 	InsertTypedPayment(ctx context.Context, arg db.InsertTypedPaymentParams) error

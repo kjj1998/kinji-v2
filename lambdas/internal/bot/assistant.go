@@ -47,9 +47,10 @@ var (
 	_ Turns     = (*db.Queries)(nil)
 )
 
-// answerQuestion answers a typed question (design.md section 3, stage 3). The question, the reply
+// answerQuestion answers a typed question, and sends a card for each payment in it (design.md section
+// 3, stage 3). The question, the reply
 // and the searches are never logged.
-func (h *Handler) answerQuestion(ctx context.Context, userID uuid.UUID, chatID, updateID int64, text string) error {
+func (h *Handler) answerQuestion(ctx context.Context, userID uuid.UUID, chatID, updateID int64, text string, sent time.Time) error {
 	// Refused before anything is stored or sent to the model.
 	if otp.Looks([]byte(text)) {
 		return h.send(ctx, chatID, codeText, nil)
@@ -58,11 +59,14 @@ func (h *Handler) answerQuestion(ctx context.Context, userID uuid.UUID, chatID, 
 		return h.send(ctx, chatID, tooLongText, nil)
 	}
 
-	answer, claimed, err := h.think(ctx, userID, chatID, updateID, text)
+	answer, claimed, err := h.think(ctx, userID, chatID, updateID, text, sent)
 	if err != nil || !claimed {
 		return err
 	}
-	if err := h.send(ctx, chatID, formatAnswer(answer), nil); err != nil {
+	if reply := formatAnswer(answer); reply != "" {
+		err = h.send(ctx, chatID, reply, nil)
+	}
+	if err != nil {
 		var refused *telegram.APIError
 		if errors.As(err, &refused) {
 			return err
@@ -71,16 +75,23 @@ func (h *Handler) answerQuestion(ctx context.Context, userID uuid.UUID, chatID, 
 		h.Log.ErrorContext(ctx, "send answer", "update_id", updateID, "err", err)
 	}
 
+	// The cards that did arrive are remembered even when a later one fails.
+	shown, cardErr := h.proposePayments(ctx, userID, chatID, answer.Payments)
+	answer.Searches = onlyShown(answer.Searches, shown)
+	if cardErr == nil && answer.Stats.OverLimit {
+		cardErr = h.send(ctx, chatID, overLimitText, nil)
+	}
+
 	// A failure here only costs the next question its context.
 	if err := h.remember(ctx, userID, updateID, answer); err != nil {
 		h.Log.ErrorContext(ctx, "save turn", "update_id", updateID, "err", err)
 	}
-	return nil
+	return cardErr
 }
 
 // think is everything under the time limit, so there is always time left to send a reply. claimed
 // is false when Telegram resent an update the bot already has.
-func (h *Handler) think(ctx context.Context, userID uuid.UUID, chatID, updateID int64, text string) (answer assistant.Answer, claimed bool, err error) {
+func (h *Handler) think(ctx context.Context, userID uuid.UUID, chatID, updateID int64, text string, sent time.Time) (answer assistant.Answer, claimed bool, err error) {
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, questionTime)
 	defer cancel()
@@ -101,6 +112,7 @@ func (h *Handler) think(ctx context.Context, userID uuid.UUID, chatID, updateID 
 
 	answer, err = h.Assistant.Answer(ctx, userID, assistant.Question{
 		Text:    text,
+		At:      sent,
 		History: history,
 		Working: func(ctx context.Context) { h.showTyping(ctx, chatID, updateID) },
 	})
@@ -115,7 +127,7 @@ func (h *Handler) think(ctx context.Context, userID uuid.UUID, chatID, updateID 
 		outcome = "dropped"
 	}
 	h.Log.InfoContext(ctx, "question", "update_id", updateID, "outcome", outcome,
-		"tools", answer.Stats.Tools, "llm_calls", answer.Stats.LLMCalls,
+		"tools", answer.Stats.Tools, "llm_calls", answer.Stats.LLMCalls, "payments", answer.Stats.Payments,
 		"input_tokens", answer.Stats.InputTokens, "output_tokens", answer.Stats.OutputTokens,
 		"ms", time.Since(started).Milliseconds())
 
