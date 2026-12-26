@@ -27,6 +27,7 @@ type Match struct {
 	BankMerchant  string  // the raw name, "" when the message had none
 	BankCard      string
 	Separated     bool
+	BankID        uuid.UUID // the bank's own payment once separated; uuid.Nil if it was deleted
 }
 
 // GetMatch returns ErrNotFound when the user has no such match, or deleted the payment.
@@ -38,7 +39,7 @@ func (s *Service) GetMatch(ctx context.Context, userID, eventID uuid.UUID) (Matc
 	if err != nil {
 		return Match{}, fmt.Errorf("get payment match: %w", err)
 	}
-	return Match{
+	match := Match{
 		EventID: row.CaptureEventID, TransactionID: row.TransactionID,
 		Yours: Payment{
 			OccurredAt: row.OccurredAt, Merchant: row.Merchant.String, AmountCents: row.AmountCents,
@@ -47,7 +48,11 @@ func (s *Service) GetMatch(ctx context.Context, userID, eventID uuid.UUID) (Matc
 		},
 		BankMerchant: row.MerchantRaw.String, BankCard: row.Card.String,
 		Separated: row.State == matchSeparated,
-	}, nil
+	}
+	if match.Separated && row.LinkedID.Valid {
+		match.BankID = row.LinkedID.Bytes
+	}
+	return match, nil
 }
 
 // SeparateMatch saves the bank's payment by itself, as enrich would have without the match, and

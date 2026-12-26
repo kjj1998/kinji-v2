@@ -40,6 +40,9 @@ type Service interface {
 	AddPayment(ctx context.Context, userID, draftID uuid.UUID, seen int64, now time.Time) error
 	CancelPayment(ctx context.Context, userID, draftID uuid.UUID) error
 	SetDraftCategory(ctx context.Context, userID, draftID uuid.UUID, category string) error
+
+	GetMatch(ctx context.Context, userID, eventID uuid.UUID) (review.Match, error)
+	SeparateMatch(ctx context.Context, userID, eventID uuid.UUID) (uuid.UUID, error)
 }
 
 // Sender is the part of the Telegram client the bot calls.

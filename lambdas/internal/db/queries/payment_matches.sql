@@ -34,12 +34,15 @@ VALUES (sqlc.arg(capture_event_id), sqlc.arg(user_id), sqlc.arg(transaction_id),
     sqlc.narg(category), sqlc.narg(llm_category), sqlc.narg(card), sqlc.arg(status), sqlc.narg(confidence),
     sqlc.narg(notes));
 
--- GetPaymentMatch is a match and the user's payment as it is now.
+-- GetPaymentMatch is a match, the user's payment as it is now, and the payment the bank message is
+-- linked to: the bank's own once separated, NULL if that was deleted.
 -- name: GetPaymentMatch :one
 SELECT m.capture_event_id, m.transaction_id, m.merchant_raw, m.card, m.state,
-    t.occurred_at, t.merchant, t.amount_cents, t.currency, t.direction, t.category, t.notes
+    t.occurred_at, t.merchant, t.amount_cents, t.currency, t.direction, t.category, t.notes,
+    s.transaction_id AS linked_id
 FROM payment_matches m
 JOIN transactions t ON t.id = m.transaction_id
+LEFT JOIN transaction_sources s ON s.capture_event_id = m.capture_event_id
 WHERE m.capture_event_id = sqlc.arg(capture_event_id) AND m.user_id = sqlc.arg(user_id);
 
 -- LockPaymentMatch locks the user's payment too, so it can't be deleted halfway through.

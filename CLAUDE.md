@@ -19,7 +19,8 @@ why, what was rejected, and what is still open. Update it when a decision change
     and typed questions answered by an LLM assistant (`internal/assistant`). The assistant never writes:
     a payment typed to it becomes a card, saved only when the user taps Add.
     Also consumes the review-alerts queue: enrich sends one alert per `needs_review` transaction,
-    and the bot sends its card.
+    and the bot sends its card. When a bank message matches a payment the user typed, enrich attaches
+    it instead of writing a second one, and the alert says so (undo: "Not the same").
 - **Queues:** SQS standard queues, each with a dead-letter queue: `enrich` (capture events) and
   `review-alerts` (enrich to the bot).
 - **Database:** Postgres on Neon (free plan, `ap-southeast-1`). Use the pooled connection string.

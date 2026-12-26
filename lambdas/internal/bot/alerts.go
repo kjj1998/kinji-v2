@@ -14,7 +14,8 @@ import (
 )
 
 // HandleAlerts consumes one batch from the review-alerts queue (design.md row 22): for each
-// alert, it sends the same card /review shows to the user's Telegram chat.
+// alert, it sends the same card /review shows to the user's Telegram chat, or says that a bank
+// message was matched to a typed payment (matches.go).
 //
 // A record is a failure (retried, then the DLQ) only when retrying could help: a database
 // or Telegram error. Everything else is acknowledged: a bad body, an unlinked user, a
@@ -55,6 +56,10 @@ func (h *Handler) sendAlert(ctx context.Context, alert queue.ReviewAlert) error 
 	}
 	if err != nil {
 		return fmt.Errorf("telegram link: %w", err)
+	}
+
+	if alert.MatchedEvent != nil {
+		return h.sendMatch(ctx, alert.UserID, telegramID, *alert.MatchedEvent)
 	}
 
 	txnForReview, err := h.Service.ReviewTransaction(ctx, alert.UserID, alert.TransactionID)

@@ -258,10 +258,19 @@ the field formats; existing rows keep their old keys.
   always wins. It no longer saves LLM calls (extraction needs the call anyway).
 - Extraction accuracy (section 7) is the main eval and decides the model.
 - Cross-source matching: one purchase can produce a Wallet tap event, a Wallet notification,
-  and a bank notification. Attach a new event to an existing transaction when card, amount,
-  and time window match, instead of creating a duplicate. Deferred to after the first enrich
-  version: `bank_sms` (online) and `wallet_tap` (in-store) rarely overlap yet, so the first
-  version writes one transaction per event.
+  and a bank notification. Between automatic sources this is still deferred: `bank_sms` (online) and
+  `wallet_tap` (in-store) rarely overlap, so each event writes its own transaction.
+- Matching a bank message to a typed payment (Decided 2026-12-25, row 35; design in
+  `docs/superpowers/specs/2026-12-25-duplicate-matching-design.md`): when the user already added the
+  payment, enrich attaches the event to it instead of writing a second one. The amount, currency and
+  direction must be equal, the date within a day (`internal/daywindow`), the payment without a bank
+  message, and its note without the word "cash". The closest in time wins. The payment keeps
+  everything the user wrote and gains the bank's raw name and card. The bank's version is kept in
+  `payment_matches`; the bot says so, and "Not the same" creates the separate payment from it. A lock per
+  user (`LockUserPayments`) orders matching, Add and Not the same. Different amounts never match.
+  Merchant searches (bot and web) also look at the bank's name, so "how much at Noodle House?" counts
+  a payment typed as "Dinner with mum". Known limit: deleting a matched payment on the web deletes the
+  bank's version with it.
 - Writes must be idempotent (at-least-once delivery): the LLM call happens outside the DB
   transaction; inside it, the event row is locked (`FOR UPDATE`) and its status re-checked
   before writing, and the link insert uses `ON CONFLICT (capture_event_id) DO NOTHING`.
@@ -350,8 +359,7 @@ the review inbox until the web app exists, and is built before it. Built in stag
      the same amount exists from the day before to the day after; one that appears later needs a
      second tap. Cards last a day. "Make it 9" replaces the card; a saved payment is changed on the
      web. Go drops any sentence saying something was added or saved: only a card says that.
-     **Known gap:** a bank message that arrives after a payment was typed creates a second
-     transaction, because enrich doesn't compare payments yet (cross-source matching).
+     A bank message that arrives later is matched to it (row 35, Enrich Lambda above).
    - **Part 2, changes** ("approve all the Grab ones except #3"): every write is shown back with a
      Confirm button and runs only after the tap. Not designed yet (row 32).
 
@@ -390,8 +398,10 @@ Design rules:
   `updated_at` on transactions; INSERT and UPDATE on merchant_aliases; SELECT and
   INSERT on `telegram_links`; SELECT and DELETE on `telegram_link_codes`; SELECT, INSERT and DELETE
   on `bot_turns`, and UPDATE of its `searches` and `reply`; all four on `payment_drafts`, and INSERT on
-  transactions for the columns a typed payment fills. It can't change a saved amount or delete a
-  transaction. Scoped to the linked user
+  transactions for the columns a typed payment fills. To undo a match (row 35): SELECT and UPDATE of
+  `state` on `payment_matches`, UPDATE of `transaction_id` on `transaction_sources`, INSERT of
+  `merchant_raw`, `card`, `llm_category` and `confidence` on transactions, and UPDATE of the first two.
+  It can't change a saved amount or delete a transaction. Scoped to the linked user
   in every query.
 - **Review alerts from enrich** (Decided 2026-12-15): a card in Telegram as soon as enrich writes a
   `needs_review` transaction, so captures get categorized on the spot instead of waiting for
@@ -442,7 +452,7 @@ Design rules:
 - pgvector available for later merchant similarity and semantic search.
 - One Postgres role per component: `ingest` (insert events, read token hashes), `enrich`
   (read events and update only their progress columns; read categories; write transactions,
-  links and aliases; no DELETE), `sweeper`, `app`, and a migration role.
+  links and aliases; INSERT on `payment_matches`; no DELETE), `sweeper`, `app`, and a migration role.
 
 ### Web app (TanStack Start on its own droplet) (Decided 2026-12-20)
 
@@ -560,6 +570,10 @@ transactions      id, user_id, occurred_at, merchant_raw, merchant, amount_cents
 transaction_sources  capture_event_id (PK), transaction_id   (many events -> one transaction;
                   statement lines join here too once reconciliation exists)
 
+payment_matches   capture_event_id (PK), user_id, transaction_id (the typed payment), the columns
+                  enrich would have written to transactions, state ('matched' | 'separated'),
+                  created_at
+
 merchant_aliases  user_id, raw_name (normalized), merchant, category (FK -> categories),
                   origin ('user' | 'llm'), created_at, updated_at; PK (user_id, raw_name)
 ```
@@ -676,6 +690,7 @@ Design in section 3 (Review bot).
 | 32 | Stage 3, part 2: changes by message | 26 | Approve, recategorize and rename from a typed message, each behind a Confirm button. Needs its own design |
 | 33 | Add payments by message | 26 | **Deployed 2026-12-25.** The owner checked that questions still work; adding, correcting and the duplicate warning are not yet tried live (section 3 stage 3; `docs/superpowers/plans/2026-12-25-bot-add-payments.md`). `00014_payment_drafts.sql`, the `add_payment` tool, cards in `internal/bot/payments.go`, 21 more eval cases (150 of 153 runs on Haiku, no unwanted card) |
 | 34 | Summaries and budgets | 26 | A weekly summary, category budgets and warnings. Needs its own design |
+| 35 | Match bank messages to typed payments | 33 | **Built 2026-12-26**, not deployed yet (section 3, Enrich Lambda; `docs/superpowers/plans/2026-12-25-duplicate-matching.md`). `00015_payment_matches.sql`, `internal/enrich/match.go`, `internal/review/match.go`, `internal/bot/matches.go` |
 
 ### Milestone 4: web app (Decided 2026-12-20)
 
@@ -771,7 +786,8 @@ unless they send a code-shaped `/start`: then the bot says whether it worked, ne
 - Do the Wallet app and each card issuer's app send a notification for in-app and web
   Apple Pay? What does the text look like?
 - Can the iOS 27 notification trigger target the Wallet app on this phone?
-- Time window for cross-source matching, given Wallet records can arrive hours late.
+- Time window for matching two automatic sources, given Wallet records can arrive hours late. (Typed
+  payments use the day before to the day after, row 35.)
 - LLM provider and model for enrich. Proposed 2026-11-14: Anthropic direct, Claude Haiku 5.5 with
   structured output (category enum built from `categories`), since it is short extraction at
   ~300 events/month (cents per month); Claude Sonnet 5.5 for the Telegram bot's tool use. Effort

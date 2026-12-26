@@ -48,7 +48,8 @@ WITH sums AS (
         AND ((t.occurred_at >= $1 AND t.occurred_at < $2)
             OR (t.occurred_at >= $3 AND t.occurred_at < $4))
         AND ($6::text IS NULL OR t.category = $6)
-        AND ($7::text IS NULL OR t.merchant ILIKE '%' || $7 || '%' ESCAPE '\')
+        AND ($7::text IS NULL OR t.merchant ILIKE '%' || $7 || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || $7 || '%' ESCAPE '\')
     GROUP BY t.currency
 )
 SELECT currency,
@@ -139,7 +140,8 @@ WITH sums AS (
         AND ((t.occurred_at >= $2 AND t.occurred_at < $3)
             OR (t.occurred_at >= $4 AND t.occurred_at < $5))
         AND ($7::text IS NULL OR t.category = $7)
-        AND ($8::text IS NULL OR t.merchant ILIKE '%' || $8 || '%' ESCAPE '\')
+        AND ($8::text IS NULL OR t.merchant ILIKE '%' || $8 || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || $8 || '%' ESCAPE '\')
     GROUP BY 1, t.currency
 ), ranked AS (
     SELECT group_name, currency, later_cents, earlier_cents,
@@ -465,7 +467,8 @@ WHERE t.user_id = $1
     AND t.occurred_at >= $2
     AND t.occurred_at <  $3
     AND ($4::text IS NULL OR t.category = $4)
-    AND ($5::text IS NULL OR t.merchant ILIKE '%' || $5 || '%' ESCAPE '\')
+    AND ($5::text IS NULL OR t.merchant ILIKE '%' || $5 || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || $5 || '%' ESCAPE '\')
 ORDER BY t.occurred_at DESC, t.id DESC
 LIMIT $6
 `
@@ -564,7 +567,8 @@ WITH sums AS (
         AND t.occurred_at >= $3
         AND t.occurred_at <  $4
         AND ($5::text IS NULL OR t.category = $5)
-        AND ($6::text IS NULL OR t.merchant ILIKE '%' || $6 || '%' ESCAPE '\')
+        AND ($6::text IS NULL OR t.merchant ILIKE '%' || $6 || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || $6 || '%' ESCAPE '\')
     GROUP BY 1, t.currency
 ), ranked AS (
     SELECT group_name, currency, total_cents, txn_count,
@@ -696,7 +700,8 @@ WHERE t.user_id = $1
     AND t.occurred_at >= $2
     AND t.occurred_at <  $3
     AND ($4::text IS NULL OR t.category = $4)
-    AND ($5::text IS NULL OR t.merchant ILIKE '%' || $5 || '%' ESCAPE '\')
+    AND ($5::text IS NULL OR t.merchant ILIKE '%' || $5 || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || $5 || '%' ESCAPE '\')
 GROUP BY t.currency
 ORDER BY t.currency
 `
@@ -715,6 +720,8 @@ type SpendingTotalRow struct {
 	TxnCount   int64
 }
 
+// The merchant filter, here and below, also searches the bank's name: a payment the user typed keeps
+// their name for it.
 func (q *Queries) SpendingTotal(ctx context.Context, arg SpendingTotalParams) ([]SpendingTotalRow, error) {
 	rows, err := q.db.Query(ctx, spendingTotal,
 		arg.UserID,
@@ -755,7 +762,8 @@ FROM (
         AND t.occurred_at >= $3
         AND t.occurred_at <  $4
         AND ($5::text IS NULL OR t.category = $5)
-        AND ($6::text IS NULL OR t.merchant ILIKE '%' || $6 || '%' ESCAPE '\')
+        AND ($6::text IS NULL OR t.merchant ILIKE '%' || $6 || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || $6 || '%' ESCAPE '\')
         AND t.direction = 'outflow'
 ) ranked
 WHERE place <= $7::int

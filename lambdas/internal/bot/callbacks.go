@@ -25,6 +25,7 @@ const maxCallbackData = 64
 //	pc:<draft>               open its category picker
 //	ps:<draft>:<category>    picked its category
 //	px:<draft>               Cancel it
+//	nm:<event>               Not the same: undo a bank message's match
 //	m                        More (reloads page 0: reviewed cards have left the queue)
 //
 // The longest is r: 2 + 36 + 1 + category + 2 bytes, so a category name can be 23 bytes.
@@ -39,6 +40,8 @@ const (
 	actDraftPick = "pc"
 	actDraftSet  = "ps"
 	actCancel    = "px"
+
+	actNotSame = "nm"
 )
 
 var (
@@ -49,7 +52,7 @@ var (
 // callback is a parsed callback_data. Which fields are set depends on Action.
 type callback struct {
 	Action   string
-	TxnID    uuid.UUID // the draft's ID for the p actions; it becomes the transaction's
+	TxnID    uuid.UUID // the draft's ID for the p actions (it becomes the transaction's), the event's for nm
 	Category string
 	Remember bool
 	Seen     int64
@@ -62,7 +65,7 @@ func (c callback) encode() (string, error) {
 	switch c.Action {
 	case actAdd:
 		data = fmt.Sprintf("%s:%s:%d", c.Action, c.TxnID, c.Seen)
-	case actApprove, actPick, actDraftPick, actCancel:
+	case actApprove, actPick, actDraftPick, actCancel, actNotSame:
 		data = c.Action + ":" + c.TxnID.String()
 	case actSet, actRemember, actDraftSet:
 		if c.Category == "" {
@@ -116,7 +119,7 @@ func parseCallback(data string) (callback, error) {
 			return callback{}, fmt.Errorf("%s: count: %w", action, errBadCallback)
 		}
 		c.Seen = int64(seen)
-	case actApprove, actPick, actDraftPick, actCancel:
+	case actApprove, actPick, actDraftPick, actCancel, actNotSame:
 		if tail != "" {
 			return callback{}, fmt.Errorf("%s: trailing data: %w", action, errBadCallback)
 		}

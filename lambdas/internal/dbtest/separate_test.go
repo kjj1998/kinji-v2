@@ -70,9 +70,17 @@ func TestGetMatch(t *testing.T) {
 		t.Errorf("match = %+v", m)
 	}
 
-	e.separate(ev)
-	if m, err := e.service().GetMatch(t.Context(), e.me, ev); err != nil || !m.Separated {
+	if m.BankID != uuid.Nil {
+		t.Error("there is no separate bank payment yet")
+	}
+
+	id := e.separate(ev)
+	if m, err := e.service().GetMatch(t.Context(), e.me, ev); err != nil || !m.Separated || m.BankID != id {
 		t.Errorf("after separating: %+v, %v", m, err)
+	}
+	e.exec(`DELETE FROM transactions WHERE id = $1`, id)
+	if m, err := e.service().GetMatch(t.Context(), e.me, ev); err != nil || !m.Separated || m.BankID != uuid.Nil {
+		t.Errorf("after the bank's payment was deleted: %+v, %v", m, err)
 	}
 }
 
@@ -124,6 +132,47 @@ func TestSeparateTotals(t *testing.T) {
 	e.separate(ev)
 	if got := total(); got != 1700 {
 		t.Errorf("after separating: %d cents, want 1700", got)
+	}
+}
+
+// "How much at Noodle House?" must count a payment typed as "Dinner with mum" and matched to it.
+func TestSearchByBankName(t *testing.T) {
+	e := newEnv(t)
+	e.matched(dinner(nil), bank(nil))
+	e.seed(txn{merchant: "Other", cents: 100})
+	for _, name := range []string{"noodle house", "dinner with"} {
+		m := text(name)
+		found := map[string]int{}
+		total, err := e.q.SpendingTotal(t.Context(), db.SpendingTotalParams{UserID: e.me, StartAt: decStart, EndAt: decEnd, Merchant: m})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range total {
+			found["total"] += int(r.TxnCount)
+		}
+		top, err := e.q.TopTransactions(t.Context(), db.TopTransactionsParams{UserID: e.me, StartAt: decStart, EndAt: decEnd, Merchant: m, Highest: true, RowLimit: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found["top"] = len(top)
+		list, err := e.q.ListTransactions(t.Context(), db.ListTransactionsParams{UserID: e.me, StartAt: decStart, EndAt: decEnd, Merchant: m, RowLimit: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found["list"] = len(list)
+		found["breakdown"] = len(e.breakdown("merchant", func(p *db.SpendingBreakdownParams) { p.Merchant = m }))
+		found["compare"] = len(e.compare(func(p *db.CompareSpendingParams) { p.Merchant = m }))
+		groups, err := e.q.CompareSpendingGroups(t.Context(), db.CompareSpendingGroupsParams{UserID: e.me, StartAt: decStart, EndAt: decEnd,
+			EarlierStartAt: novStart, EarlierEndAt: decStart, GroupBy: "merchant", Merchant: m})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found["groups"] = len(groups)
+		for _, search := range []string{"total", "top", "list", "breakdown", "compare", "groups"} {
+			if found[search] != 1 {
+				t.Errorf("%s for %q found %d, want 1", search, name, found[search])
+			}
+		}
 	}
 }
 

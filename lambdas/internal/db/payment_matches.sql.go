@@ -82,9 +82,11 @@ func (q *Queries) FindMatch(ctx context.Context, arg FindMatchParams) (uuid.UUID
 
 const getPaymentMatch = `-- name: GetPaymentMatch :one
 SELECT m.capture_event_id, m.transaction_id, m.merchant_raw, m.card, m.state,
-    t.occurred_at, t.merchant, t.amount_cents, t.currency, t.direction, t.category, t.notes
+    t.occurred_at, t.merchant, t.amount_cents, t.currency, t.direction, t.category, t.notes,
+    s.transaction_id AS linked_id
 FROM payment_matches m
 JOIN transactions t ON t.id = m.transaction_id
+LEFT JOIN transaction_sources s ON s.capture_event_id = m.capture_event_id
 WHERE m.capture_event_id = $1 AND m.user_id = $2
 `
 
@@ -106,9 +108,11 @@ type GetPaymentMatchRow struct {
 	Direction      string
 	Category       pgtype.Text
 	Notes          pgtype.Text
+	LinkedID       pgtype.UUID
 }
 
-// GetPaymentMatch is a match and the user's payment as it is now.
+// GetPaymentMatch is a match, the user's payment as it is now, and the payment the bank message is
+// linked to: the bank's own once separated, NULL if that was deleted.
 func (q *Queries) GetPaymentMatch(ctx context.Context, arg GetPaymentMatchParams) (GetPaymentMatchRow, error) {
 	row := q.db.QueryRow(ctx, getPaymentMatch, arg.CaptureEventID, arg.UserID)
 	var i GetPaymentMatchRow
@@ -125,6 +129,7 @@ func (q *Queries) GetPaymentMatch(ctx context.Context, arg GetPaymentMatchParams
 		&i.Direction,
 		&i.Category,
 		&i.Notes,
+		&i.LinkedID,
 	)
 	return i, err
 }

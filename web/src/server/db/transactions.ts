@@ -87,7 +87,7 @@ export async function listTransactions(
 			${filter.category ? sql`AND category = ${filter.category}` : sql``}
 			${
 				filter.merchant
-					? sql`AND coalesce(merchant, merchant_raw) ILIKE ${likePattern(filter.merchant)}`
+					? sql`AND (merchant ILIKE ${likePattern(filter.merchant)} OR merchant_raw ILIKE ${likePattern(filter.merchant)})`
 					: sql``
 			}
 		ORDER BY occurred_at DESC, id DESC`;

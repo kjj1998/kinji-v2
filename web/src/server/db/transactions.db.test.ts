@@ -177,6 +177,17 @@ test.each([
 	expect(rows.map((t) => t.merchant)).toEqual([hit]);
 });
 
+test("list: a payment is found by its own name and by the bank's", async () => {
+	const id = await seed({
+		merchant: "Dinner with mum",
+		merchant_raw: "KOUFU PTE LTD",
+	});
+	for (const merchant of ["dinner", "koufu"]) {
+		const rows = await listTransactions(app, me, { ...december, merchant });
+		expect(rows.map((t) => t.id)).toEqual([id]);
+	}
+});
+
 test("list: with no merchant, the bank's name is searched, as shown", async () => {
 	const id = await seed({ merchant: null, merchant_raw: "KOUFU PTE LTD" });
 	const rows = await listTransactions(app, me, {

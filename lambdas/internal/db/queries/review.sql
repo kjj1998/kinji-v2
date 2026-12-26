@@ -64,6 +64,8 @@ GROUP BY t.category, t.currency
 ORDER BY t.currency, total_cents DESC;
 
 
+-- The merchant filter, here and below, also searches the bank's name: a payment the user typed keeps
+-- their name for it.
 -- name: SpendingTotal :many
 SELECT t.currency,
        SUM(CASE t.direction WHEN 'outflow' THEN t.amount_cents
@@ -75,7 +77,8 @@ WHERE t.user_id = sqlc.arg(user_id)
     AND t.occurred_at >= sqlc.arg(start_at)
     AND t.occurred_at <  sqlc.arg(end_at)
     AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
-    AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
+    AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
 GROUP BY t.currency
 ORDER BY t.currency;
 
@@ -95,7 +98,8 @@ FROM (
         AND t.occurred_at >= sqlc.arg(start_at)
         AND t.occurred_at <  sqlc.arg(end_at)
         AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
-        AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
+        AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
         AND t.direction = 'outflow'
 ) ranked
 WHERE place <= sqlc.arg(row_limit)::int
@@ -109,7 +113,8 @@ WHERE t.user_id = sqlc.arg(user_id)
     AND t.occurred_at >= sqlc.arg(start_at)
     AND t.occurred_at <  sqlc.arg(end_at)
     AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
-    AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
+    AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
 ORDER BY t.occurred_at DESC, t.id DESC
 LIMIT sqlc.arg(row_limit);
 
@@ -129,7 +134,8 @@ WITH sums AS (
         AND t.occurred_at >= sqlc.arg(start_at)
         AND t.occurred_at <  sqlc.arg(end_at)
         AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
-        AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
+        AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
     GROUP BY 1, t.currency
 ), ranked AS (
     SELECT group_name, currency, total_cents, txn_count,
@@ -160,7 +166,8 @@ WITH sums AS (
         AND ((t.occurred_at >= sqlc.arg(start_at) AND t.occurred_at < sqlc.arg(end_at))
             OR (t.occurred_at >= sqlc.arg(earlier_start_at) AND t.occurred_at < sqlc.arg(earlier_end_at)))
         AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
-        AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
+        AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
     GROUP BY t.currency
 )
 SELECT currency,
@@ -192,7 +199,8 @@ WITH sums AS (
         AND ((t.occurred_at >= sqlc.arg(start_at) AND t.occurred_at < sqlc.arg(end_at))
             OR (t.occurred_at >= sqlc.arg(earlier_start_at) AND t.occurred_at < sqlc.arg(earlier_end_at)))
         AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category))
-        AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
+        AND (sqlc.narg(merchant)::text IS NULL OR t.merchant ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\'
+        OR t.merchant_raw ILIKE '%' || sqlc.narg(merchant) || '%' ESCAPE '\')
     GROUP BY 1, t.currency
 ), ranked AS (
     SELECT group_name, currency, later_cents, earlier_cents,

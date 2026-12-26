@@ -34,7 +34,8 @@ message arrives.
 ## Approaches
 
 - **A. Match on arrival (chosen).** Enrich attaches the bank message instead of creating a payment.
-  Totals are never wrong, even briefly, and no other query changes. Undoing needs the bank's details,
+  Totals are never wrong, even briefly, and only merchant searches change (they also look at the
+  bank's name). Undoing needs the bank's details,
   so they are kept in a small table.
 - **B. Save both, hide one.** Undo is easy, but every total, list and chart in the bot and the web app
   must skip hidden rows, and one that doesn't is wrong.
@@ -102,7 +103,7 @@ The merchant is remembered from the bank message as it is today. Your typed name
 
 In one database transaction: the match is locked and checked, the bank's payment is created exactly as
 it would have been without the match, the event link moves to it, and the raw name and card are removed
-from yours. A second tap says "Already kept as two". The button doesn't expire. *(My call.)*
+from yours. A second tap redraws the message and says "Already kept as two". The button doesn't expire. *(My call.)*
 
 If you changed your payment since, those changes stay: the bank's payment comes from the saved details.
 If you deleted it, there is nothing left to split, and the bot says so.

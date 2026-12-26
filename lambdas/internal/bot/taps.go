@@ -45,6 +45,8 @@ func (h *Handler) handleTap(ctx context.Context, userID uuid.UUID, q *telegram.C
 		toast, err = h.tapMore(ctx, userID, q.Message)
 	case actAdd, actDraftPick, actDraftSet, actCancel:
 		toast, err = h.tapDraft(ctx, userID, q.Message, cb)
+	case actNotSame:
+		toast, err = h.tapNotSame(ctx, userID, q.Message, cb.TxnID)
 	}
 
 	if err != nil && toast == "" { // a tap that worked but couldn't redraw its card says it worked
