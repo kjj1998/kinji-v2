@@ -690,7 +690,7 @@ Design in section 3 (Review bot).
 | 32 | Stage 3, part 2: changes by message | 26 | Approve, recategorize and rename from a typed message, each behind a Confirm button. Needs its own design |
 | 33 | Add payments by message | 26 | **Deployed 2026-12-25.** The owner checked that questions still work; adding, correcting and the duplicate warning are not yet tried live (section 3 stage 3; `docs/superpowers/plans/2026-12-25-bot-add-payments.md`). `00014_payment_drafts.sql`, the `add_payment` tool, cards in `internal/bot/payments.go`, 21 more eval cases (150 of 153 runs on Haiku, no unwanted card) |
 | 34 | Summaries and budgets | 26 | A weekly summary, category budgets and warnings. Needs its own design |
-| 35 | Match bank messages to typed payments | 33 | **Built 2026-12-26**, not deployed yet (section 3, Enrich Lambda; `docs/superpowers/plans/2026-12-25-duplicate-matching.md`). `00015_payment_matches.sql`, `internal/enrich/match.go`, `internal/review/match.go`, `internal/bot/matches.go` |
+| 35 | Match bank messages to typed payments | 33 | **Deployed 2026-12-26**, not yet tried with a real purchase (section 3, Enrich Lambda; `docs/superpowers/plans/2026-12-25-duplicate-matching.md`). `00015_payment_matches.sql`, `internal/enrich/match.go`, `internal/review/match.go`, `internal/bot/matches.go` |
 
 ### Milestone 4: web app (Decided 2026-12-20)
 

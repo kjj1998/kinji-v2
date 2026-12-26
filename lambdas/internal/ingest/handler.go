@@ -48,12 +48,14 @@ var allowedSources = map[string]bool{
 var errUnauthorized = errors.New("unauthorized")
 
 func (h *Handler) Handle(ctx context.Context, req events.LambdaFunctionURLRequest) (events.LambdaFunctionURLResponse, error) {
+	// Check if request is POST
 	if req.RequestContext.HTTP.Method != http.MethodPost {
 		resp := respond(http.StatusMethodNotAllowed, errBody("method not allowed"))
 		resp.Headers["Allow"] = "POST"
 		return resp, nil
 	}
 
+	// Check that request body is readable and within size limit of 16 KiB
 	body, err := decodeBody(req)
 	if err != nil {
 		return respond(http.StatusBadRequest, errBody("invalid body")), nil
@@ -62,6 +64,7 @@ func (h *Handler) Handle(ctx context.Context, req events.LambdaFunctionURLReques
 		return respond(http.StatusRequestEntityTooLarge, errBody("body too large")), nil
 	}
 
+	// Check that the auth token is valid
 	authToken, ok := strings.CutPrefix(req.Headers["authorization"], "Bearer ")
 	if !ok || !strings.HasPrefix(authToken, token.Prefix) || len(authToken) != 47 {
 		return respond(http.StatusUnauthorized, errBody("unauthorized")), nil
@@ -76,6 +79,7 @@ func (h *Handler) Handle(ctx context.Context, req events.LambdaFunctionURLReques
 		return respond(http.StatusInternalServerError, errBody("internal error")), nil
 	}
 
+	// Check the source of the request
 	var env envelope
 	if err := json.Unmarshal(body, &env); err != nil {
 		return respond(http.StatusBadRequest, errBody("invalid body")), nil
@@ -89,6 +93,7 @@ func (h *Handler) Handle(ctx context.Context, req events.LambdaFunctionURLReques
 		return respond(http.StatusAccepted, map[string]string{"status": "dropped"}), nil
 	}
 
+	// Store the transaction in the capture_events table
 	id, err := h.Store.InsertCaptureEvent(ctx, db.InsertCaptureEventParams{
 		UserID:    tok.UserID,
 		Source:    env.Source,
@@ -103,13 +108,17 @@ func (h *Handler) Handle(ctx context.Context, req events.LambdaFunctionURLReques
 		return respond(http.StatusInternalServerError, errBody("internal error")), nil
 	}
 
+	// Update when the auth token was last used
 	if err := h.touchToken(ctx, tok.ID); err != nil {
 		h.Log.ErrorContext(ctx, "touch api token failed", "err", err)
 	}
 
+	// Return if the transaction is a duplicate
 	if id == uuid.Nil {
 		return respond(http.StatusAccepted, map[string]string{"status": "duplicate"}), nil
 	}
+
+	// Put the transaction ID on the queue
 	if err := h.Queue.SendEvent(ctx, id); err != nil {
 		h.Log.ErrorContext(ctx, "send event to queue failed", "event_id", id, "err", err)
 	}
