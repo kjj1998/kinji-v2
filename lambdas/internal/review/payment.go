@@ -191,6 +191,10 @@ func (s *Service) GetDraft(ctx context.Context, userID, draftID uuid.UUID) (Draf
 // the button, not the database, so a double tap can't pass for having read the new warning.
 func (s *Service) AddPayment(ctx context.Context, userID, draftID uuid.UUID, seen int64, now time.Time) error {
 	return s.Store.InTx(ctx, func(q TxQueries) error {
+		// A bank message being saved right now finishes first, so it is counted below.
+		if err := q.LockUserPayments(ctx, userID); err != nil {
+			return fmt.Errorf("lock user payments: %w", err)
+		}
 		row, err := lockOpenDraft(ctx, q, userID, draftID)
 		if err != nil {
 			return err

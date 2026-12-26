@@ -10,6 +10,7 @@ package review
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"github.com/kjj1998/kinji-v2/lambdas/internal/db"
 )
 
@@ -29,6 +30,7 @@ type Queries interface {
 	CompareSpendingGroups(ctx context.Context, arg db.CompareSpendingGroupsParams) ([]db.CompareSpendingGroupsRow, error)
 	IncomeTotal(ctx context.Context, arg db.IncomeTotalParams) ([]db.IncomeTotalRow, error)
 	DraftQueries
+	MatchQueries
 }
 
 // DraftQueries are the payment drafts' queries outside a transaction.
@@ -47,6 +49,7 @@ type TxQueries interface {
 	CorrectCategory(ctx context.Context, arg db.CorrectCategoryParams) (int64, error)
 	RememberMerchant(ctx context.Context, arg db.RememberMerchantParams) error
 	DraftTxQueries
+	MatchTxQueries
 }
 
 // DraftTxQueries are the payment drafts' queries inside one.
@@ -59,6 +62,21 @@ type DraftTxQueries interface {
 	SetDraftCategory(ctx context.Context, arg db.SetDraftCategoryParams) error
 	SimilarTransactions(ctx context.Context, arg db.SimilarTransactionsParams) ([]db.SimilarTransactionsRow, error)
 	InsertTypedPayment(ctx context.Context, arg db.InsertTypedPaymentParams) error
+}
+
+// MatchQueries read a match outside a transaction.
+type MatchQueries interface {
+	GetPaymentMatch(ctx context.Context, arg db.GetPaymentMatchParams) (db.GetPaymentMatchRow, error)
+}
+
+// MatchTxQueries undo a match (match.go). Adding a payment takes the lock too.
+type MatchTxQueries interface {
+	LockUserPayments(ctx context.Context, userID uuid.UUID) error
+	LockPaymentMatch(ctx context.Context, arg db.LockPaymentMatchParams) (db.PaymentMatch, error)
+	InsertTransaction(ctx context.Context, arg db.InsertTransactionParams) (uuid.UUID, error)
+	MoveSource(ctx context.Context, arg db.MoveSourceParams) (int64, error)
+	AttachBankDetails(ctx context.Context, arg db.AttachBankDetailsParams) error
+	MarkMatchSeparated(ctx context.Context, arg db.MarkMatchSeparatedParams) error
 }
 
 // Fails to compile if `sqlc generate` changes a signature.

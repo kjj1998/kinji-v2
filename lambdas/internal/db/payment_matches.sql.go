@@ -80,6 +80,55 @@ func (q *Queries) FindMatch(ctx context.Context, arg FindMatchParams) (uuid.UUID
 	return id, err
 }
 
+const getPaymentMatch = `-- name: GetPaymentMatch :one
+SELECT m.capture_event_id, m.transaction_id, m.merchant_raw, m.card, m.state,
+    t.occurred_at, t.merchant, t.amount_cents, t.currency, t.direction, t.category, t.notes
+FROM payment_matches m
+JOIN transactions t ON t.id = m.transaction_id
+WHERE m.capture_event_id = $1 AND m.user_id = $2
+`
+
+type GetPaymentMatchParams struct {
+	CaptureEventID uuid.UUID
+	UserID         uuid.UUID
+}
+
+type GetPaymentMatchRow struct {
+	CaptureEventID uuid.UUID
+	TransactionID  uuid.UUID
+	MerchantRaw    pgtype.Text
+	Card           pgtype.Text
+	State          string
+	OccurredAt     time.Time
+	Merchant       pgtype.Text
+	AmountCents    int64
+	Currency       string
+	Direction      string
+	Category       pgtype.Text
+	Notes          pgtype.Text
+}
+
+// GetPaymentMatch is a match and the user's payment as it is now.
+func (q *Queries) GetPaymentMatch(ctx context.Context, arg GetPaymentMatchParams) (GetPaymentMatchRow, error) {
+	row := q.db.QueryRow(ctx, getPaymentMatch, arg.CaptureEventID, arg.UserID)
+	var i GetPaymentMatchRow
+	err := row.Scan(
+		&i.CaptureEventID,
+		&i.TransactionID,
+		&i.MerchantRaw,
+		&i.Card,
+		&i.State,
+		&i.OccurredAt,
+		&i.Merchant,
+		&i.AmountCents,
+		&i.Currency,
+		&i.Direction,
+		&i.Category,
+		&i.Notes,
+	)
+	return i, err
+}
+
 const insertPaymentMatch = `-- name: InsertPaymentMatch :exec
 INSERT INTO payment_matches (capture_event_id, user_id, transaction_id, occurred_at, merchant_raw, merchant,
     amount_cents, currency, direction, category, llm_category, card, status, confidence, notes)
@@ -128,6 +177,45 @@ func (q *Queries) InsertPaymentMatch(ctx context.Context, arg InsertPaymentMatch
 	return err
 }
 
+const lockPaymentMatch = `-- name: LockPaymentMatch :one
+SELECT m.capture_event_id, m.user_id, m.transaction_id, m.occurred_at, m.merchant_raw, m.merchant, m.amount_cents, m.currency, m.direction, m.category, m.llm_category, m.card, m.status, m.confidence, m.notes, m.state, m.created_at
+FROM payment_matches m
+JOIN transactions t ON t.id = m.transaction_id
+WHERE m.capture_event_id = $1 AND m.user_id = $2
+FOR UPDATE OF t, m
+`
+
+type LockPaymentMatchParams struct {
+	CaptureEventID uuid.UUID
+	UserID         uuid.UUID
+}
+
+// LockPaymentMatch locks the user's payment too, so it can't be deleted halfway through.
+func (q *Queries) LockPaymentMatch(ctx context.Context, arg LockPaymentMatchParams) (PaymentMatch, error) {
+	row := q.db.QueryRow(ctx, lockPaymentMatch, arg.CaptureEventID, arg.UserID)
+	var i PaymentMatch
+	err := row.Scan(
+		&i.CaptureEventID,
+		&i.UserID,
+		&i.TransactionID,
+		&i.OccurredAt,
+		&i.MerchantRaw,
+		&i.Merchant,
+		&i.AmountCents,
+		&i.Currency,
+		&i.Direction,
+		&i.Category,
+		&i.LlmCategory,
+		&i.Card,
+		&i.Status,
+		&i.Confidence,
+		&i.Notes,
+		&i.State,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const lockUserPayments = `-- name: LockUserPayments :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))
 `
@@ -137,4 +225,39 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))
 func (q *Queries) LockUserPayments(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockUserPayments, userID)
 	return err
+}
+
+const markMatchSeparated = `-- name: MarkMatchSeparated :exec
+UPDATE payment_matches
+SET state = 'separated'
+WHERE capture_event_id = $1 AND user_id = $2
+`
+
+type MarkMatchSeparatedParams struct {
+	CaptureEventID uuid.UUID
+	UserID         uuid.UUID
+}
+
+func (q *Queries) MarkMatchSeparated(ctx context.Context, arg MarkMatchSeparatedParams) error {
+	_, err := q.db.Exec(ctx, markMatchSeparated, arg.CaptureEventID, arg.UserID)
+	return err
+}
+
+const moveSource = `-- name: MoveSource :execrows
+UPDATE transaction_sources
+SET transaction_id = $1
+WHERE capture_event_id = $2
+`
+
+type MoveSourceParams struct {
+	TransactionID  uuid.UUID
+	CaptureEventID uuid.UUID
+}
+
+func (q *Queries) MoveSource(ctx context.Context, arg MoveSourceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveSource, arg.TransactionID, arg.CaptureEventID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

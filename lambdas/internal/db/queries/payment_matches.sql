@@ -33,3 +33,29 @@ VALUES (sqlc.arg(capture_event_id), sqlc.arg(user_id), sqlc.arg(transaction_id),
     sqlc.narg(merchant_raw), sqlc.narg(merchant), sqlc.arg(amount_cents), sqlc.arg(currency), sqlc.arg(direction),
     sqlc.narg(category), sqlc.narg(llm_category), sqlc.narg(card), sqlc.arg(status), sqlc.narg(confidence),
     sqlc.narg(notes));
+
+-- GetPaymentMatch is a match and the user's payment as it is now.
+-- name: GetPaymentMatch :one
+SELECT m.capture_event_id, m.transaction_id, m.merchant_raw, m.card, m.state,
+    t.occurred_at, t.merchant, t.amount_cents, t.currency, t.direction, t.category, t.notes
+FROM payment_matches m
+JOIN transactions t ON t.id = m.transaction_id
+WHERE m.capture_event_id = sqlc.arg(capture_event_id) AND m.user_id = sqlc.arg(user_id);
+
+-- LockPaymentMatch locks the user's payment too, so it can't be deleted halfway through.
+-- name: LockPaymentMatch :one
+SELECT m.*
+FROM payment_matches m
+JOIN transactions t ON t.id = m.transaction_id
+WHERE m.capture_event_id = sqlc.arg(capture_event_id) AND m.user_id = sqlc.arg(user_id)
+FOR UPDATE OF t, m;
+
+-- name: MoveSource :execrows
+UPDATE transaction_sources
+SET transaction_id = sqlc.arg(transaction_id)
+WHERE capture_event_id = sqlc.arg(capture_event_id);
+
+-- name: MarkMatchSeparated :exec
+UPDATE payment_matches
+SET state = 'separated'
+WHERE capture_event_id = sqlc.arg(capture_event_id) AND user_id = sqlc.arg(user_id);

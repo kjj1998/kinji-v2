@@ -35,9 +35,11 @@ type aliasKey struct {
 type draftTx struct{ DraftTxQueries }
 
 type fakeStore struct {
-	// Nil: payment drafts are tested on a real Postgres, in internal/dbtest.
+	// Nil: payment drafts and matches are tested on a real Postgres, in internal/dbtest.
 	DraftQueries
 	draftTx
+	MatchQueries
+	MatchTxQueries
 
 	txns         map[uuid.UUID]fakeTxn
 	aliases      map[aliasKey]db.RememberMerchantParams
