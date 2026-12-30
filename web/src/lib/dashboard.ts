@@ -69,6 +69,11 @@ export interface Mark {
 	minute: number;
 	cents: number;
 	kind: "spent" | "review" | "in";
+	inflow: boolean;
+	time: string;
+	name: string;
+	amount: string;
+	// All of it in one line.
 	label: string;
 }
 
@@ -273,12 +278,18 @@ function week(sgd: DashboardRow[], last: Date): WeekDay[] {
 function mark(row: DashboardRow): Mark {
 	const time = sgtTime(row.occurredAt);
 	const name = merchantName(row) ?? "Unknown merchant";
+	const amount = signedAmount(row);
+	const inflow = row.direction === "inflow";
 	const review = row.status === "needs_review";
 	return {
 		minute: Number(time.slice(0, 2)) * 60 + Number(time.slice(3)),
 		cents: row.amountCents,
-		kind: review ? "review" : row.direction === "inflow" ? "in" : "spent",
-		label: `${time} ${name} ${signedAmount(row)}${review ? ", needs review" : ""}`,
+		kind: review ? "review" : inflow ? "in" : "spent",
+		inflow,
+		time,
+		name,
+		amount,
+		label: `${time} ${name} ${amount}${review ? ", needs review" : ""}`,
 	};
 }
 

@@ -15,6 +15,8 @@ protocol KinjiAPI: Sendable {
     func save(token: String, id: String, change: Change) async throws -> SaveResult
 
     /// The server's current month when `month` is nil.
+    func dashboard(token: String, month: String?) async throws -> DashboardPage
+    /// The server's current month when `month` is nil.
     func transactions(token: String, month: String?, category: String?) async throws -> TransactionsPage
     func search(token: String, text: String) async throws -> SearchPage
     /// nil when it was deleted.
@@ -80,6 +82,12 @@ struct APIClient: KinjiAPI {
 
     func save(token: String, id: String, change: Change) async throws -> SaveResult {
         try await submit(token, id, "save", change)
+    }
+
+    func dashboard(token: String, month: String?) async throws -> DashboardPage {
+        let query = month.map { [URLQueryItem(name: "month", value: $0)] } ?? []
+        let (data, response) = try await send("GET", "api/v1/dashboard", query: query, token: token)
+        return try read(data, response)
     }
 
     private let transactionsPath = "api/v1/transactions"

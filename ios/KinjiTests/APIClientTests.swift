@@ -211,3 +211,41 @@ struct TransactionsAPITests {
         #expect(try await client.delete(token: "t", id: "p1", version: "v1") == .unknown)
     }
 }
+
+struct DashboardAPITests {
+    @Test func aDashboard() async throws {
+        let server = StubServer(
+            .http(
+                200,
+                #"""
+                {"month":"2026-12","months":["2026-12"],"isCurrent":true,
+                 "headline":{"before":"You've spent ","amount":"$12.50","after":" in December."},
+                 "comparison":"No income yet.","comparedWith":"vs 1–20 Nov",
+                 "uncategorized":{"count":1,"allInReview":false},
+                 "figures":[{"label":"Saved","value":"-$13","badge":{"text":"↓ 5%","tone":"bad"}},
+                            {"label":"Savings rate","value":"–","badge":null}],
+                 "categories":[{"name":"Food","cents":1250,"amount":"$12.50"}],
+                 "week":{"title":"This week","range":"14–20 Dec","total":"$12.50","days":[
+                   {"day":"2026-12-20","weekday":"Sun","cents":1250,"amount":"$13","label":"Sun","payments":[
+                     {"time":"08:41","name":"Toast Box","amount":"$12.50","inflow":false,"needsReview":true}]}]},
+                 "trend":[{"month":"2026-12","cents":1250,"amount":"$13"}],
+                 "changes":[{"name":"Food","note":"","amount":"$12.50","tone":null}],
+                 "otherCurrencies":[{"currency":"MYR","note":"1 payment","amount":"MYR 1.00"}],"later":1}
+                """#),
+            .http(200, #"""
+                {"month":"2026-12","months":[],"isCurrent":true,
+                 "headline":{"before":"Nothing.","amount":null,"after":""},"comparison":"","comparedWith":"",
+                 "uncategorized":{"count":0,"allInReview":true},"figures":[],"categories":[],"week":null,
+                 "trend":[],"changes":[],"otherCurrencies":[]}
+                """#))
+        let page = try await server.client.dashboard(token: "t", month: "2026-12")
+        #expect(page.week?.days.first?.payments.first?.needsReview == true)
+        #expect(page.figures.map(\.badge?.tone) == ["bad", nil])
+        let request = try #require(server.seen.first)
+        #expect(request.path == "/api/v1/dashboard")
+        #expect(request.query == "month=2026-12")
+        #expect(request.headers["Authorization"] == "Bearer t")
+        #expect(try await server.client.dashboard(token: "t", month: nil).week == nil)
+        #expect(server.seen[1].query == nil)
+    }
+}

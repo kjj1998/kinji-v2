@@ -1,11 +1,14 @@
-// The JSON API for the iPhone app: the review inbox and transactions. It reads only the Authorization header, never
-// the cookie, so another website can't make a browser send a request that counts.
+// The JSON API for the iPhone app: the dashboard, the review inbox and transactions. It reads only the
+// Authorization header, never the cookie, so another website can't make a browser send a request
+// that counts.
 //
 // Installed apps can be older than the server: within v1, only add fields.
 
 import type postgres from "postgres";
 import { canRemember } from "../lib/merchant";
+import { toApiDashboard } from "./api-dashboard";
 import { getAuth } from "./auth";
+import { loadDashboard, parseDashboardSearch } from "./dashboard-logic";
 import { sql } from "./db/client";
 import type { Direction, TransactionStatus } from "./db/enums";
 import { approveTransaction, type ReviewRow } from "./db/review";
@@ -171,6 +174,22 @@ export function apiSave(
 		deps,
 		async () => parseRecategorize({ ...fields(await request.json()), id }),
 		(userId, input) => recategorize(deps.sql(), userId, input),
+	);
+}
+
+// One month, the current one by default.
+export function apiDashboard(request: Request, deps = live): Promise<Response> {
+	return answer(
+		request,
+		deps,
+		() =>
+			parseDashboardSearch({
+				month: new URL(request.url).searchParams.get("month"),
+			}),
+		async (userId, { month }) =>
+			toApiDashboard(
+				await loadDashboard(deps.sql(), userId, month ?? null, new Date()),
+			),
 	);
 }
 

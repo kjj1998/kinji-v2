@@ -691,8 +691,9 @@ Design in section 3 (Review bot).
 | 33 | Add payments by message | 26 | **Deployed 2026-12-25.** The owner checked that questions still work; adding, correcting and the duplicate warning are not yet tried live (section 3 stage 3; `docs/superpowers/plans/2026-12-25-bot-add-payments.md`). `00014_payment_drafts.sql`, the `add_payment` tool, cards in `internal/bot/payments.go`, 21 more eval cases (150 of 153 runs on Haiku, no unwanted card) |
 | 34 | Summaries and budgets | 26 | A weekly summary, category budgets and warnings. Needs its own design |
 | 35 | Match bank messages to typed payments | 33 | **Deployed 2026-12-26**, not yet tried with a real purchase (section 3, Enrich Lambda; `docs/superpowers/plans/2026-12-25-duplicate-matching.md`). `00015_payment_matches.sql`, `internal/enrich/match.go`, `internal/review/match.go`, `internal/bot/matches.go` |
-| 36 | iPhone app, part 1: log in and review | 29 | Design approved 2026-12-30 (`docs/superpowers/specs/2026-12-30-ios-app-design.md`). **Built, waiting for the owner's check on their iPhone.** Native Swift app in `ios/`, using a JSON API on the web server. The later parts are in `docs/mobile-app-feasibility.md` |
-| 37 | iPhone app, part 2: transactions | 36 | **Built, waiting for the owner's check on their iPhone.** Design approved 2026-12-30 (`docs/superpowers/specs/2026-12-30-ios-transactions-design.md`). List, search every month, add, edit and delete |
+| 36 | iPhone app, part 1: log in and review | 29 | Design approved 2026-12-30 (`docs/superpowers/specs/2026-12-30-ios-app-design.md`). **Done 2026-12-30**, on the owner's iPhone. Native Swift app in `ios/`, using a JSON API on the web server. The later parts are in `docs/mobile-app-feasibility.md` |
+| 37 | iPhone app, part 2: transactions | 36 | **Done 2026-12-30**, on the owner's iPhone. Design approved 2026-12-30 (`docs/superpowers/specs/2026-12-30-ios-transactions-design.md`). List, search every month, add, edit and delete |
+| 38 | iPhone app, part 3: dashboard | 37 | **Built, waiting for the owner's check on their iPhone.** Design approved 2026-12-30 (`docs/superpowers/specs/2026-12-30-ios-dashboard-design.md`). Spending summary, categories, week, trend and changes, from one new API route |
 
 ### Milestone 4: web app (Decided 2026-12-20)
 

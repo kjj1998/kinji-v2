@@ -23,10 +23,17 @@ import Testing
     var latest: Result<Payment?, APIError> = .success(nil)
     var answer: Result<FormAnswer, APIError> = .success(FormAnswer(result: .saved))
     var deleted: Result<FormResult, APIError> = .success(.deleted)
+    var dashboard: Result<DashboardPage, APIError> = .failure(.unreachable)
     private(set) var forms: [TransactionForm] = []
     private(set) var remembered: [Bool] = []
     private(set) var ids: [String] = []
 
+    func dashboard(token: String, month text: String?) async throws -> DashboardPage {
+        sent.append("dashboard \(text ?? "-")")
+        let page = dashboard
+        await beforeReview?()
+        return try page.get()
+    }
     func transactions(token: String, month text: String?, category: String?) async throws -> TransactionsPage {
         sent.append("month \(text ?? "-") \(category ?? "-")")
         let page = month

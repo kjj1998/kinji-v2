@@ -5,26 +5,25 @@ struct TransactionsView: View {
     let onLogOut: () -> Void
     let onAdd: () -> Void
     let onEdit: (Payment) -> Void
-    @State private var isSearching = false
     @State private var isFiltering = false
     @FocusState private var searchFocused: Bool
 
     var body: some View {
         NavigationStack {
-            Group { if isSearching { search } else { list } }
+            Group { if model.isSearchOpen { search } else { list } }
                 .safeAreaInset(edge: .bottom) {
                     NoticeBanner(
-                        notice: isSearching ? model.searchNotice : model.notice,
-                        onRetry: { if isSearching { await model.search() } else { await model.load() } },
+                        notice: model.isSearchOpen ? model.searchNotice : model.notice,
+                        onRetry: { if model.isSearchOpen { await model.search() } else { await model.load() } },
                         onDismiss: model.dismissNotice)
                 }
                 .background(.mist)
                 .toolbarTitleDisplayMode(.inline)
-                .toolbar(isSearching ? .hidden : .visible, for: .navigationBar)
+                .toolbar(model.isSearchOpen ? .hidden : .visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { AppMenu(onLogOut: onLogOut) }
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        Button("Search", systemImage: "magnifyingglass") { isSearching = true }
+                        Button("Search", systemImage: "magnifyingglass") { model.isSearchOpen = true }
                         Button("Filter by category", systemImage: "line.3.horizontal.decrease") {
                             isFiltering = true
                         }
@@ -63,7 +62,9 @@ struct TransactionsView: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, 4)
                     .padding(.bottom, 10)
-                if let month = model.month { months(month) }
+                if let month = model.month {
+                    MonthBar(month: month, canShow: model.canShow, onShow: model.show)
+                }
                 if let category = model.category { chip(category) }
                 if model.isEmpty {
                     EmptyState(title: emptyTitle).frame(maxWidth: .infinity).padding(.top, 110)
@@ -82,31 +83,6 @@ struct TransactionsView: View {
     private var emptyTitle: String {
         let month = model.month?.name ?? "this month"
         return if let category = model.category { "No \(category) in \(month)" } else { "No transactions in \(month)" }
-    }
-
-    private func months(_ month: Month) -> some View {
-        HStack {
-            step(-1, "chevron.left", "Previous month")
-            Text(month.title)
-                .font(.kinji(17, .semibold)).multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-            step(1, "chevron.right", "Next month")
-        }
-        .frame(minHeight: 46)
-        .background(.white, in: .rect(cornerRadius: 12))
-    }
-
-    private func step(_ by: Int, _ image: String, _ label: String) -> some View {
-        Button { Task { await model.step(by) } } label: {
-            Image(systemName: image)
-                .fontWeight(.semibold)
-                .frame(width: 52, height: 46)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .opacity(model.canStep(by) ? 1 : 0.25)
-        .disabled(!model.canStep(by))
-        .accessibilityLabel(label)
     }
 
     private func chip(_ category: String) -> some View {
@@ -143,7 +119,7 @@ struct TransactionsView: View {
                     .frame(minHeight: 46)
                     .background(.white, in: .rect(cornerRadius: 12))
                 Button("Cancel") {
-                    isSearching = false
+                    model.isSearchOpen = false
                     model.endSearch()
                 }
                 .font(.kinji(17, .semibold))
@@ -166,7 +142,7 @@ struct TransactionsView: View {
                     } else if model.isSearching {
                         ProgressView().accessibilityLabel("Searching")
                             .frame(maxWidth: .infinity).padding(.top, 60)
-                    } else if model.notice == nil {
+                    } else if model.searchNotice == nil {
                         hint("Type at least 2 letters of the merchant’s name.")
                     }
                 }

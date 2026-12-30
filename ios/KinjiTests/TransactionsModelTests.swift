@@ -17,6 +17,11 @@ struct MonthTests {
     }
 }
 
+extension TransactionsModel {
+    fileprivate func canStep(_ by: Int) -> Bool { month.map { canShow($0.moved(by: by)) } ?? false }
+    fileprivate func step(_ by: Int) async { if let month { await show(month.moved(by: by)) } }
+}
+
 @MainActor struct TransactionsModelTests {
     func page(_ month: String, _ payments: [Payment], months: [String] = ["2026-12", "2026-10"]) -> TransactionsPage {
         TransactionsPage(
@@ -199,5 +204,44 @@ struct MonthTests {
         await model.filter("Food")
         await model.changed(addedIn: Month("2026-12"))
         #expect(api.sent.last == "month 2026-12 -")
+    }
+
+    @Test func openingFromTheDashboard() async {
+        let (model, api, _) = await start()
+        model.isSearchOpen = true
+        model.searchText = "koufu"
+        await model.search()
+        model.open(Month("2026-10")!, "Food")
+        #expect(!model.isSearchOpen)
+        #expect(model.searchText.isEmpty)
+        #expect(model.searchNotice == nil)
+        #expect(model.sections.isEmpty, "not the old month's")
+        #expect(!model.isEmpty)
+        api.month = .success(page("2026-10", [payment(id: "x")]))
+        await model.changed(addedIn: nil)
+        #expect(api.sent.last == "month 2026-10 Food")
+        #expect(model.sections.count == 1)
+    }
+
+    @Test func openingClearsTheOldError() async {
+        let (model, api, _) = await start()
+        api.month = .failure(.unreachable)
+        await model.load()
+        model.open(Month("2026-10")!, "Food")
+        #expect(model.notice == nil)
+    }
+
+    // An answer still on its way is for the month before.
+    @Test func openingIgnoresAnAnswerOnItsWay() async {
+        let (model, api, _) = await start()
+        let gate = Gate()
+        api.beforeReview = { await gate.wait() }
+        let slow = Task { await model.load() }
+        await gate.reached()
+        model.open(Month("2026-10")!, "Food")
+        gate.open()
+        await slow.value
+        #expect(model.month == Month("2026-10"))
+        #expect(model.sections.isEmpty)
     }
 }

@@ -17,6 +17,7 @@ import {
 	type ApiTransaction,
 	apiAdd,
 	apiApprove,
+	apiDashboard,
 	apiDelete,
 	apiReview,
 	apiSave,
@@ -482,4 +483,30 @@ test("someone else's payment can't be seen, edited or deleted", async () => {
 		{ result: "gone" },
 	]);
 	expect(await versionOf(id)).toBe(version);
+});
+
+test("dashboard: one month, only mine", async () => {
+	await seed({ amount_cents: 5900 });
+	await seed({ amount_cents: 1000, occurred_at: "2026-11-12T00:41:00Z" });
+	await seed({ user_id: other, amount_cents: 7777 });
+	const token = await tokenFor("sam");
+	const get = async (query: string) =>
+		(
+			await apiDashboard(
+				new Request(`${BASE}/api/v1/dashboard${query}`, {
+					headers: { authorization: `Bearer ${token}` },
+				}),
+				deps,
+			)
+		).json();
+	const december = await get("?month=2026-12");
+	expect(december).toMatchObject({
+		month: "2026-12",
+		headline: { amount: "$59.00" },
+		categories: [{ name: "Shopping", cents: 5900 }],
+		changes: [{ name: "Shopping", amount: "+$49.00" }],
+	});
+	expect(JSON.stringify(december)).not.toContain("77.77");
+	expect((await get("?month=2026-11")).headline.amount).toBe("$10.00");
+	expect(await get("?month=nonsense")).toEqual(await get(""));
 });

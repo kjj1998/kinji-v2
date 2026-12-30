@@ -154,7 +154,16 @@ test.each([
 	).toBe(text));
 
 test("dayText is a day of the week panel in words", () => {
-	const mark = { minute: 0, cents: 1, kind: "spent", label: "" } as const;
+	const mark = {
+		minute: 0,
+		cents: 1,
+		kind: "spent",
+		inflow: false,
+		time: "",
+		name: "",
+		amount: "",
+		label: "",
+	} as const;
 	const day = "2026-12-16";
 	expect(dayText({ day, cents: 9000, marks: [mark, mark] })).toBe(
 		"Wed 16 Dec, 2 payments, $90.00 out",
@@ -183,7 +192,16 @@ test("a change on the 1st is measured against one day", () =>
 	).toBe("$0.00 on 1 Nov"));
 
 test("dayText says what waits for review", () => {
-	const mark = { minute: 0, cents: 1, kind: "review", label: "" } as const;
+	const mark = {
+		minute: 0,
+		cents: 1,
+		kind: "review",
+		inflow: false,
+		time: "",
+		name: "",
+		amount: "",
+		label: "",
+	} as const;
 	expect(dayText({ day: "2026-12-16", cents: 1, marks: [mark] })).toBe(
 		"Wed 16 Dec, 1 payment, $0.01 out, 1 needs review",
 	);

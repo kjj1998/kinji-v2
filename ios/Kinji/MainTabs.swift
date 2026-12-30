@@ -3,22 +3,33 @@ import SwiftUI
 /// The app once you're logged in.
 struct MainTabs: View {
     let session: Session
+    @State private var dashboard: DashboardModel
     @State private var review: ReviewModel
     @State private var transactions: TransactionsModel
-    @State private var tab = TabName.review
+    @State private var tab = TabName.dashboard
     @State private var form: TransactionFormModel?
     @Environment(\.scenePhase) private var phase
 
-    private enum TabName { case review, transactions }
+    private enum TabName { case dashboard, review, transactions }
 
     init(session: Session) {
         self.session = session
+        _dashboard = State(initialValue: DashboardModel(session: session))
         _review = State(initialValue: ReviewModel(session: session))
         _transactions = State(initialValue: TransactionsModel(session: session))
     }
 
     var body: some View {
         TabView(selection: $tab) {
+            Tab("Dashboard", systemImage: "chart.bar", value: .dashboard) {
+                DashboardView(
+                    model: dashboard, onLogOut: logOut, onReview: { tab = .review },
+                    onOpen: { month, category in
+                        // Changing tab loads it.
+                        transactions.open(month, category)
+                        tab = .transactions
+                    })
+            }
             Tab("Review", systemImage: "tray", value: .review) {
                 ReviewView(model: review, onLogOut: logOut) { payment in
                     form = TransactionFormModel(
@@ -38,14 +49,15 @@ struct MainTabs: View {
         .foregroundStyle(.indigoInk)
         .sheet(item: $form) { TransactionFormView(model: $0) { finish($0) } }
         .task { await review.load() }
+        .task { await dashboard.load() }
         // Also the first time the tab opens. Something may have changed on the other one.
         .onChange(of: tab) { reload(tab) }
         // Approved, then changed tab before the answer came.
-        .onChange(of: review.savesEnded) { if tab == .transactions { reload(tab) } }
+        .onChange(of: review.savesEnded) { if tab != .review { reload(tab) } }
         .onChange(of: phase) {
             if phase == .active, review.hasLoaded || review.notice != nil {
                 reload(.review)
-                if tab == .transactions { reload(.transactions) }
+                if tab != .review { reload(tab) }
             }
         }
     }
@@ -53,6 +65,7 @@ struct MainTabs: View {
     private func reload(_ tab: TabName) {
         Task {
             switch tab {
+            case .dashboard: await dashboard.load()
             case .review: await review.load()
             case .transactions: await transactions.changed(addedIn: nil)
             }

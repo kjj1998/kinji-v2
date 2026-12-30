@@ -26,6 +26,7 @@ import Observation
     private(set) var hasLoaded = false
     var isEmpty: Bool { hasLoaded && sections.isEmpty }
 
+    var isSearchOpen = false
     var searchText = ""
     /// nil until the first answer.
     private(set) var found: Found?
@@ -77,26 +78,37 @@ import Observation
         isLoading = false
     }
 
-    func canStep(_ by: Int) -> Bool {
-        guard let month, let first = months.min(), let last = months.max() else { return false }
-        return min(first, month)...max(last, month) ~= month.moved(by: by)
-    }
+    func canShow(_ month: Month) -> Bool { month.isReachable(from: self.month, in: months) }
 
-    func step(_ by: Int) async {
-        guard let month, canStep(by) else { return }
-        await show(month.moved(by: by), category)
+    func show(_ month: Month) async {
+        guard canShow(month) else { return }
+        await show(month, category)
     }
 
     func filter(_ category: String?) async { await show(month, category) }
 
     private func show(_ month: Month?, _ category: String?) async {
+        choose(month, category)
+        await load()
+    }
+
+    /// Shows one month and category, with the search closed, the next time the list loads.
+    func open(_ month: Month, _ category: String?) {
+        isSearchOpen = false
+        endSearch()
+        // An answer on its way is for the old month.
+        lastLoad += 1
+        choose(month, category)
+    }
+
+    private func choose(_ month: Month?, _ category: String?) {
         if month != self.month || category != self.category {
             self.month = month
             self.category = category
             sections = []
             hasLoaded = false
+            listFailed = false
         }
-        await load()
     }
 
     /// Something was saved or deleted. `addedIn` is a new payment's month: go there, and show every

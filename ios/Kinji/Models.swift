@@ -64,6 +64,87 @@ enum SaveResult: String, Decodable, Sendable {
     }
 }
 
+// The dashboard. The server writes every sentence and amount; `cents` is only for the size of a bar.
+
+struct DashboardPage: Decodable, Equatable, Sendable {
+    struct Headline: Decodable, Equatable, Sendable {
+        let before: String
+        let amount: String?
+        let after: String
+    }
+    struct Uncategorized: Decodable, Equatable, Sendable {
+        let count: Int
+        let allInReview: Bool
+    }
+    struct Badge: Decodable, Equatable, Sendable {
+        let text: String
+        /// "good", "bad" or "same"
+        let tone: String
+    }
+    struct Figure: Decodable, Equatable, Sendable {
+        let label: String
+        let value: String
+        let badge: Badge?
+    }
+    struct Spending: Decodable, Equatable, Sendable {
+        let name: String
+        let cents: Int
+        let amount: String
+    }
+    struct Week: Decodable, Equatable, Sendable {
+        let title: String
+        let range: String
+        let total: String
+        let days: [Day]
+    }
+    struct Day: Decodable, Equatable, Sendable {
+        let day: String
+        let weekday: String
+        let cents: Int
+        let amount: String
+        let label: String
+        let payments: [DayPayment]
+    }
+    struct DayPayment: Decodable, Equatable, Sendable {
+        let time: String
+        let name: String
+        let amount: String
+        let inflow: Bool
+        let needsReview: Bool
+    }
+    struct MonthTotal: Decodable, Equatable, Sendable {
+        let month: Month
+        let cents: Int
+        let amount: String
+    }
+    struct Change: Decodable, Equatable, Sendable {
+        let name: String
+        let note: String
+        let amount: String
+        /// "good", "bad" or nil
+        let tone: String?
+    }
+    struct Currency: Decodable, Equatable, Sendable {
+        let currency: String
+        let note: String
+        let amount: String
+    }
+
+    let month: Month
+    let months: [Month]
+    let isCurrent: Bool
+    let headline: Headline
+    let comparison: String
+    let comparedWith: String
+    let uncategorized: Uncategorized
+    let figures: [Figure]
+    let categories: [Spending]
+    let week: Week?
+    let trend: [MonthTotal]
+    let changes: [Change]
+    let otherCurrencies: [Currency]
+}
+
 // Transactions
 
 struct TransactionsPage: Decodable, Equatable, Sendable {
@@ -135,6 +216,12 @@ struct Month: Hashable, Comparable, Decodable, Sendable {
     var name: String { Self.names[index % 12] }
     var title: String { "\(name) \(index / 12)" }
     func moved(by months: Int) -> Month { Month(index: index + months) }
+    /// Whether it lies between the first and last of `months`, or this side of `shown`.
+    func isReachable(from shown: Month?, in months: [Month]) -> Bool {
+        let all = months + [shown].compactMap { $0 }
+        guard !months.isEmpty, let first = all.min(), let last = all.max() else { return false }
+        return first...last ~= self
+    }
     static func < (a: Month, b: Month) -> Bool { a.index < b.index }
 
     private static let names = [

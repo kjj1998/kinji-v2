@@ -1,9 +1,10 @@
 # kinji for iPhone
 
-A SwiftUI app for [kinji.dev](https://kinji.dev). It clears the review list, and lists, searches, adds, edits
-and deletes payments. It has no outside libraries. The designs are
-[part 1, log in and review](../docs/superpowers/specs/2026-12-30-ios-app-design.md) and
-[part 2, transactions](../docs/superpowers/specs/2026-12-30-ios-transactions-design.md).
+A SwiftUI app for [kinji.dev](https://kinji.dev). It clears the review list, shows a month's spending, and lists,
+searches, adds, edits and deletes payments. It has no outside libraries. The designs are
+[part 1, log in and review](../docs/superpowers/specs/2026-12-30-ios-app-design.md),
+[part 2, transactions](../docs/superpowers/specs/2026-12-30-ios-transactions-design.md) and
+[part 3, dashboard](../docs/superpowers/specs/2026-12-30-ios-dashboard-design.md).
 
 ## Install it on your iPhone
 
@@ -44,11 +45,12 @@ Scheme, Run, Arguments**). Only `localhost` is accepted, and release builds igno
 | `TokenStore.swift` | Keeps the login token in the Keychain |
 | `Session.swift` | Knows whether you're logged in |
 | `ReviewModel.swift` | The review list, its unsaved changes, and what happens after each save |
+| `DashboardModel.swift` | The month on the dashboard and its figures, which all come from the server |
 | `TransactionsModel.swift` | The transactions list: month, category and search |
 | `TransactionFormModel.swift` | One add or edit form, from opening to closing |
 | `PaymentFormat.swift` | Amounts, dates, and what each card offers |
 | `PrivacyCover.swift` | Hides payments when the app leaves the screen |
-| `LoginView`, `MainTabs`, `ReviewView`, `PaymentCard`, `TransactionsView`, `TransactionFormView`, `CategoryPicker` | The screens |
+| `LoginView`, `MainTabs`, `DashboardView`, `MonthBar`, `ReviewView`, `PaymentCard`, `TransactionsView`, `TransactionFormView`, `CategoryPicker` | The screens |
 
 Payments are only ever in memory. When the app leaves the screen, a cover hides them, because iOS saves a
 picture of the app at that moment.
