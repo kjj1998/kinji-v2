@@ -21,6 +21,8 @@ export interface ReviewPage {
 export interface RecategorizeInput extends TransactionKey {
 	category: string;
 	remember: boolean;
+	// A new name. Left out when it stays.
+	merchant?: string;
 }
 
 // "invalid": the picked category no longer exists.
@@ -29,9 +31,10 @@ export type RecategorizeResult = {
 };
 
 const MAX_CATEGORY_LENGTH = 200;
+const MAX_MERCHANT_LENGTH = 200;
 
 export function parseRecategorize(raw: unknown): RecategorizeInput {
-	const { category, remember } = fields(raw);
+	const { category, remember, merchant } = fields(raw);
 	if (
 		typeof category !== "string" ||
 		category === "" ||
@@ -39,7 +42,22 @@ export function parseRecategorize(raw: unknown): RecategorizeInput {
 		category.includes("\0")
 	)
 		throw new Error("Invalid request");
-	return { ...parseKey(raw), category, remember: remember === true };
+	const name = parseMerchant(merchant);
+	return {
+		...parseKey(raw),
+		category,
+		remember: remember === true,
+		...(name && { merchant: name }),
+	};
+}
+
+function parseMerchant(raw: unknown): string {
+	if (raw === undefined) return "";
+	if (typeof raw !== "string" || raw.includes("\0"))
+		throw new Error("Invalid request");
+	const name = raw.trim();
+	if (name.length > MAX_MERCHANT_LENGTH) throw new Error("Invalid request");
+	return name;
 }
 
 export async function loadReview(
@@ -56,7 +74,7 @@ export async function loadReview(
 export async function recategorize(
 	sql: postgres.Sql,
 	userId: string,
-	{ id, version, category, remember }: RecategorizeInput,
+	{ id, version, category, remember, merchant }: RecategorizeInput,
 ): Promise<RecategorizeResult> {
 	try {
 		return {
@@ -67,6 +85,7 @@ export async function recategorize(
 				version,
 				category,
 				remember,
+				merchant,
 			),
 		};
 	} catch (e) {

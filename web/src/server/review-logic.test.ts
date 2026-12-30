@@ -35,6 +35,29 @@ test.each([
 		"Invalid request",
 	));
 
+test("recategorize: a merchant name is trimmed", () =>
+	expect(parseRecategorize({ ...input, merchant: "  COS " })).toEqual({
+		...input,
+		merchant: "COS",
+	}));
+
+test.each([
+	undefined,
+	"",
+	"  ",
+])("recategorize: merchant %j means no new name", (merchant) =>
+	expect(parseRecategorize({ ...input, merchant })).toEqual(input));
+
+test.each([
+	["over-long", "x".repeat(201)],
+	["with a NUL", "CO\0S"],
+	["that isn't text", ["COS"]],
+	["that is null", null],
+])("recategorize: refuses a merchant %s", (_name, merchant) =>
+	expect(() => parseRecategorize({ ...input, merchant })).toThrow(
+		"Invalid request",
+	));
+
 test.each([
 	"true",
 	1,

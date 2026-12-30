@@ -67,7 +67,8 @@ export async function approveTransaction(
 	return reviewConflict(row);
 }
 
-// Changes the category only, and with `remember` also the merchant's alias, both or neither.
+// Changes the category, the name if there is a new one, and with `remember` also the merchant's
+// alias: all or none.
 export async function recategorizeTransaction(
 	sql: postgres.Sql,
 	userId: string,
@@ -75,6 +76,7 @@ export async function recategorizeTransaction(
 	version: string,
 	category: string,
 	remember: boolean,
+	merchant?: string,
 ): Promise<"saved" | ReviewConflict> {
 	const saved = await sql.begin(async (tx) => {
 		const [row] = await tx<
@@ -82,6 +84,7 @@ export async function recategorizeTransaction(
 		>`
 			UPDATE transactions
 			SET category    = ${category},
+			    merchant    = coalesce(${merchant ?? null}, merchant),
 			    status      = 'provisional',
 			    reviewed_at = now(),
 			    updated_at  = now()

@@ -254,3 +254,57 @@ test("remember: if the alias can't be written, the category stays", async () => 
 	}
 	expect(await stored(id)).toEqual(before);
 });
+
+test("rename: changes the name and category, never the bank's name", async () => {
+	const id = await seed();
+	const before = await stored(id);
+	expect(
+		await recategorizeTransaction(
+			app,
+			me,
+			id,
+			await versionOf(id),
+			"Food",
+			false,
+			"Corner Shop",
+		),
+	).toBe("saved");
+	expect(await stored(id)).toEqual({
+		...before,
+		merchant: "Corner Shop",
+		category: "Food",
+		status: "provisional",
+		reviewed_at: expect.any(Date),
+		updated_at: expect.any(Date),
+	});
+	expect(await aliases()).toEqual([]);
+});
+
+test("rename and remember: the alias has the new name", async () => {
+	const id = await seed();
+	const version = await versionOf(id);
+	await recategorizeTransaction(app, me, id, version, "Food", true, "Shop");
+	expect(await aliases()).toEqual([
+		{
+			raw_name: "SHOPEE SG MP",
+			merchant: "Shop",
+			category: "Food",
+			origin: "user",
+		},
+	]);
+});
+
+test("rename: if the alias can't be written, the name stays", async () => {
+	const id = await seed();
+	const before = await stored(id);
+	const version = await versionOf(id);
+	await admin`ALTER TABLE merchant_aliases ADD CONSTRAINT test_refuse CHECK (false)`;
+	try {
+		await expect(
+			recategorizeTransaction(app, me, id, version, "Food", true, "Shop"),
+		).rejects.toMatchObject({ code: "23514" });
+	} finally {
+		await admin`ALTER TABLE merchant_aliases DROP CONSTRAINT test_refuse`;
+	}
+	expect(await stored(id)).toEqual(before);
+});

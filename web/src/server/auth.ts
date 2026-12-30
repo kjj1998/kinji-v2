@@ -3,7 +3,7 @@
 // point each one at our snake_case column. Sign-up is off: credentials come from set-password.
 
 import { type BetterAuthOptions, betterAuth } from "better-auth";
-import { username } from "better-auth/plugins";
+import { bearer, username } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import pg from "pg";
 import { describeError } from "./describe-error";
@@ -81,6 +81,9 @@ export function buildAuthOptions(env: ServerEnv) {
 			username({
 				schema: { user: { fields: { displayUsername: "display_username" } } },
 			}),
+			// The iPhone app logs in with a token instead of a cookie (server/api.ts). Signed only, so
+			// a session token copied from the database isn't a login.
+			bearer({ requireSignature: true }),
 			// Must stay last: it copies Better Auth's Set-Cookie headers onto the response.
 			tanstackStartCookies(),
 		],

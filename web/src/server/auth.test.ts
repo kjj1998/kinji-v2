@@ -64,6 +64,12 @@ describe("buildAuthOptions", () => {
 		expect(ids.at(-1)).toBe("tanstack-start-cookies");
 	});
 
+	// Unsigned, a session token copied from the database would log in.
+	test("login tokens must be signed", () =>
+		expect(options.plugins.find((p) => p.id === "bearer")?.options).toEqual({
+			requireSignature: true,
+		}));
+
 	test("secret and base URL come from env", () => {
 		expect(options.secret).toBe("x".repeat(32));
 		expect(options.baseURL).toBe("https://example.test");

@@ -1,0 +1,281 @@
+// The API with the real Better Auth and Postgres, as the app role. Requests carry what the iPhone
+// app sends: no Cookie, Origin or Sec-Fetch headers.
+
+import { betterAuth } from "better-auth";
+import { hashPassword } from "better-auth/crypto";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	expect,
+	test,
+	vi,
+} from "vitest";
+import { type ApiDeps, apiApprove, apiReview, apiSave } from "./api";
+import { buildAuthOptions } from "./auth";
+import { createSql } from "./db/client";
+
+function requiredUrl(name: string): string {
+	const url = process.env[name];
+	if (!url) throw new Error(`${name} is not set: run npm run test:db`);
+	return url;
+}
+
+const BASE = "https://example.test";
+const PASSWORD = "correct horse battery";
+
+const admin = createSql(requiredUrl("TEST_ADMIN_URL"));
+const app = createSql(requiredUrl("TEST_APP_URL"));
+
+function authOn(databaseUrl: string) {
+	const options = buildAuthOptions({
+		databaseUrl,
+		authSecret: "x".repeat(32),
+		authUrl: BASE,
+	});
+	return { auth: betterAuth(options), pool: options.database };
+}
+const { auth, pool } = authOn(requiredUrl("TEST_APP_URL"));
+const deps: ApiDeps = {
+	getSession: (headers) => auth.api.getSession({ headers }),
+	sql: () => app,
+};
+
+let hash: string;
+let me: string;
+let other: string;
+
+async function createUser(username: string): Promise<string> {
+	const [user] = await admin<{ id: string }[]>`
+		INSERT INTO users (name, email, username, display_username)
+		VALUES ('Test', ${`${username}@example.com`}, ${username}, ${username})
+		RETURNING id`;
+	if (!user) throw new Error("no user");
+	await admin`
+		INSERT INTO account (user_id, account_id, provider_id, password)
+		VALUES (${user.id}, ${user.id}, 'credential', ${hash})`;
+	return user.id;
+}
+
+async function seed(changes: Record<string, unknown> = {}): Promise<string> {
+	const row = {
+		user_id: me,
+		occurred_at: "2026-12-12T00:41:00Z",
+		merchant_raw: "COS SG0002",
+		merchant: "Cos",
+		amount_cents: 5900,
+		direction: "outflow",
+		category: "Shopping",
+		confidence: 0.5,
+		status: "needs_review",
+		...changes,
+	};
+	const [txn] = await admin<{ id: string }[]>`
+		INSERT INTO transactions ${admin(row)} RETURNING id`;
+	if (!txn) throw new Error("no transaction");
+	return txn.id;
+}
+
+async function versionOf(id: string): Promise<string> {
+	const [row] = await admin<{ version: string }[]>`
+		SELECT updated_at::text AS version FROM transactions WHERE id = ${id}`;
+	if (!row) throw new Error("no row");
+	return row.version;
+}
+
+const post = (path: string, headers: Record<string, string>, body: unknown) =>
+	new Request(`${BASE}${path}`, {
+		method: "POST",
+		headers: { "content-type": "application/json", ...headers },
+		body: JSON.stringify(body),
+	});
+
+const signIn = (username: string, password = PASSWORD) =>
+	auth.handler(post("/api/auth/sign-in/username", {}, { username, password }));
+
+async function tokenFor(username: string): Promise<string> {
+	const token = (await signIn(username)).headers.get("set-auth-token");
+	if (!token) throw new Error("no token");
+	return token;
+}
+
+const as = (token: string) => ({ authorization: `Bearer ${token}` });
+const list = (token: string) =>
+	apiReview(new Request(`${BASE}/api/v1/review`, { headers: as(token) }), deps);
+
+async function send(
+	action: typeof apiSave,
+	token: string,
+	id: string,
+	body: unknown,
+) {
+	const response = await action(post("/", as(token), body), id, deps);
+	return [response.status, await response.json()];
+}
+
+const log = vi.spyOn(console, "error");
+
+beforeAll(async () => {
+	hash = await hashPassword(PASSWORD);
+});
+beforeEach(async () => {
+	log.mockImplementation(() => {});
+	await admin`TRUNCATE users CASCADE`;
+	me = await createUser("sam");
+	other = await createUser("alex");
+});
+afterEach(() => {
+	log.mockReset();
+});
+afterAll(async () => {
+	await Promise.all([admin.end(), app.end(), pool.end()]);
+});
+
+test("sign in, list, sign out", async () => {
+	const id = await seed({ card: "1234", notes: "low confidence" });
+	const grab = await seed({
+		merchant_raw: "GRAB*A-123",
+		occurred_at: "2026-12-13T00:00:00Z",
+	});
+	await seed({ user_id: other });
+	await seed({ status: "provisional" });
+	const token = await tokenFor("sam");
+
+	const response = await list(token);
+	expect(response.status).toBe(200);
+	expect(response.headers.get("cache-control")).toBe("no-store");
+	const page = await response.json();
+	expect(page.payments).toEqual([
+		{
+			id,
+			version: await versionOf(id),
+			occurredAt: "2026-12-12T00:41:00.000Z",
+			merchant: "Cos",
+			merchantRaw: "COS SG0002",
+			amountCents: 5900,
+			currency: "SGD",
+			direction: "outflow",
+			category: "Shopping",
+			card: "1234",
+			notes: "low confidence",
+			confidence: 0.5,
+			canRemember: true,
+		},
+		expect.objectContaining({ id: grab, canRemember: false }),
+	]);
+	expect(page.categories).toContainEqual({ name: "Food", type: "expense" });
+
+	const out = await auth.handler(post("/api/auth/sign-out", as(token), {}));
+	expect(out.status).toBe(200);
+	expect((await list(token)).status).toBe(401);
+	expect(await admin`SELECT 1 FROM session`).toHaveLength(0);
+});
+
+test("a wrong password gives 401 and no token", async () => {
+	const response = await signIn("sam", "not the password");
+	expect(response.status).toBe(401);
+	expect(response.headers.get("set-auth-token")).toBeNull();
+});
+
+test("a session token from the database isn't a login", async () => {
+	await tokenFor("sam");
+	const [row] = await admin<{ token: string }[]>`SELECT token FROM session`;
+	expect((await list(row?.token ?? "")).status).toBe(401);
+	expect((await list(`${row?.token}.${"A".repeat(43)}`)).status).toBe(401);
+});
+
+test("an expired login", async () => {
+	const token = await tokenFor("sam");
+	await admin`UPDATE session SET expires_at = now() - interval '1 minute'`;
+	expect((await list(token)).status).toBe(401);
+});
+
+test("using the app renews the login", async () => {
+	const token = await tokenFor("sam");
+	await admin`UPDATE session SET expires_at = now() + interval '3 days'`;
+	expect((await list(token)).status).toBe(200);
+	expect(
+		await admin`SELECT 1 FROM session WHERE expires_at > now() + interval '6 days'`,
+	).toHaveLength(1);
+	expect((await list(token)).status).toBe(200);
+});
+
+// The app must not take an outage for a log-out.
+test("with the database down, a login is unavailable, not signed out", async () => {
+	const token = await tokenFor("sam");
+	const down = authOn("postgres://u:p@127.0.0.1:1/db");
+	try {
+		const response = await apiReview(
+			new Request(BASE, { headers: as(token) }),
+			{
+				getSession: (headers) => down.auth.api.getSession({ headers }),
+				sql: () => app,
+			},
+		);
+		expect(response.status).toBe(503);
+	} finally {
+		await down.pool.end();
+	}
+});
+
+test("approve: every answer", async () => {
+	const token = await tokenFor("sam");
+	const id = await seed();
+	const version = await versionOf(id);
+	const blank = await seed({ category: null });
+	const theirs = await seed({ user_id: other });
+
+	const approve = (of: string, v: string) =>
+		send(apiApprove, token, of, { version: v });
+	expect(await approve(blank, await versionOf(blank))).toEqual([
+		200,
+		{ result: "uncategorized" },
+	]);
+	expect(await approve(theirs, await versionOf(theirs))).toEqual([
+		200,
+		{ result: "gone" },
+	]);
+	expect(await approve(id, "2020-01-01 00:00:00+00")).toEqual([
+		200,
+		{ result: "changed" },
+	]);
+	expect(await approve(id, version)).toEqual([200, { result: "saved" }]);
+	expect(await approve(id, version)).toEqual([200, { result: "reviewed" }]);
+	expect(
+		await admin`SELECT 1 FROM transactions WHERE id = ${theirs} AND status = 'needs_review'`,
+	).toHaveLength(1);
+});
+
+test("save: a new name and category, remembered", async () => {
+	const token = await tokenFor("sam");
+	const id = await seed();
+	const body = {
+		version: await versionOf(id),
+		category: "Travel",
+		merchant: " COS ",
+		remember: true,
+	};
+	expect(
+		await send(apiSave, token, id, { ...body, category: "No such" }),
+	).toEqual([200, { result: "invalid" }]);
+	expect(await send(apiSave, token, id, body)).toEqual([
+		200,
+		{ result: "saved" },
+	]);
+	expect(await send(apiSave, token, id, body)).toEqual([
+		200,
+		{ result: "reviewed" },
+	]);
+	const [row] = await admin`
+		SELECT merchant, merchant_raw, category, status FROM transactions WHERE id = ${id}`;
+	expect(row).toEqual({
+		merchant: "COS",
+		merchant_raw: "COS SG0002",
+		category: "Travel",
+		status: "provisional",
+	});
+	expect([
+		...(await admin`SELECT user_id, merchant, category FROM merchant_aliases`),
+	]).toEqual([{ user_id: me, merchant: "COS", category: "Travel" }]);
+});
