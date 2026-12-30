@@ -691,6 +691,7 @@ Design in section 3 (Review bot).
 | 33 | Add payments by message | 26 | **Deployed 2026-12-25.** The owner checked that questions still work; adding, correcting and the duplicate warning are not yet tried live (section 3 stage 3; `docs/superpowers/plans/2026-12-25-bot-add-payments.md`). `00014_payment_drafts.sql`, the `add_payment` tool, cards in `internal/bot/payments.go`, 21 more eval cases (150 of 153 runs on Haiku, no unwanted card) |
 | 34 | Summaries and budgets | 26 | A weekly summary, category budgets and warnings. Needs its own design |
 | 35 | Match bank messages to typed payments | 33 | **Deployed 2026-12-26**, not yet tried with a real purchase (section 3, Enrich Lambda; `docs/superpowers/plans/2026-12-25-duplicate-matching.md`). `00015_payment_matches.sql`, `internal/enrich/match.go`, `internal/review/match.go`, `internal/bot/matches.go` |
+| 36 | iPhone app, part 1: log in and review | 29 | Design approved 2026-12-30 (`docs/superpowers/specs/2026-12-30-ios-app-design.md`). Native Swift app in `ios/`, using a JSON API on the web server. The later parts are in `docs/mobile-app-feasibility.md` |
 
 ### Milestone 4: web app (Decided 2026-12-20)
 
@@ -839,5 +840,5 @@ unless they send a code-shaped `/start`: then the bot says whether it worked, ne
 | AWS Aurora / RDS for Postgres | Puts the DB in a VPC, so the Lambdas join the VPC and then need a NAT gateway to reach the LLM API, which costs more per month than the droplet |
 | Postgres self-hosted on the droplet | Lambda has no fixed outbound IP, so 5432 would be open to the internet; backups become manual. Viable only if the worker writes results back through an app endpoint instead of the DB |
 | DigitalOcean managed Postgres | Paid (from about $15/month) with the same Lambda access problem |
-| Native iOS app now | Mainly buys offline queueing and widgets; that's iOS work, not AI work. Revisit if missed captures become frequent |
+| ~~Native iOS app now~~ | Reversed 2026-12-30 (row 36): the owner wants an app that is easier to reach than the Telegram bot and may replace it. Capture stays with the Shortcut |
 | Synchronous LLM call in ingest | The Shortcut runs at the payment terminal; ingest must be fast and never lose an event because the LLM is slow |
