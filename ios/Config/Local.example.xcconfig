@@ -1,0 +1,3 @@
+// Copy to Local.xcconfig and fill in your team ID, to install on an iPhone.
+// Find it in Keychain Access: open your "Apple Development" certificate, and read Organizational Unit.
+DEVELOPMENT_TEAM = ABCDE12345

@@ -27,5 +27,6 @@ stuck.
 - [Ingest](docs/components/ingest.md): receives and stores messages
 - [Enrich queue and sweeper](docs/components/queue-and-sweeper.md): gets every stored message to enrich
 - [Enrich](docs/components/enrich.md): turns a bank message into a payment
+- [iPhone app](ios/README.md): reviews payments on the phone
 
 [docs/design.md](docs/design.md) records why things were built this way.

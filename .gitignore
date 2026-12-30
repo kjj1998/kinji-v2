@@ -58,3 +58,8 @@ tfplan
 # Droplet secrets (DATABASE_URL, BETTER_AUTH_SECRET, ...): live only on the droplet
 deploy/.env
 deploy/.env.*
+
+# iPhone app: the Apple team ID is personal; the rest is Xcode's own per-user state
+ios/Config/Local.xcconfig
+ios/build/
+xcuserdata/

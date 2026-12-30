@@ -1,6 +1,6 @@
 # Mobile app: feasibility study
 
-2026-12-29, updated 2026-12-30. Direction: a native iPhone app in Swift. Nothing is designed or built yet.
+2026-12-29, updated 2026-12-30. Direction: a native iPhone app in Swift. The first part (log in and review) is built, in `ios/`.
 
 **Question:** can everything in the web app also be a mobile app, and what would it take?
 

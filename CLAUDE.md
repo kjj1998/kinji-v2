@@ -11,6 +11,10 @@ why, what was rejected, and what is still open. Update it when a decision change
 
 - **Web app:** TanStack Start (TypeScript, React, Mantine), runs on a DigitalOcean droplet behind Caddy.
   Owns auth, API token issuance, dashboard, and the review inbox. Not in the capture path.
+  Also serves the iPhone app's JSON API (`/api/v1`, `web/src/server/api.ts`), which reads only the
+  `Authorization` header. Within `v1`, only add fields: installed apps can be older than the server.
+- **iPhone app:** Swift 6 and SwiftUI, iOS 18+, no outside libraries. Logs in and reviews payments.
+  Keeps payments only in memory and the login token in the Keychain.
 - **Lambdas:** Go on AWS Lambda, `provided.al2023` runtime, arm64, binary named `bootstrap`.
   - `ingest`: Function URL that the iPhone Shortcut calls. Stores raw events.
   - `enrich`: SQS consumer. Parses and categorizes events with an LLM, writes transactions.
@@ -33,6 +37,7 @@ why, what was rejected, and what is still open. Update it when a decision change
 
 ```
 /web            TanStack Start app
+/ios            iPhone app (Xcode project)
 /lambdas        Go module
   cmd/ingest    Function URL handler
   cmd/enrich    SQS consumer
@@ -188,6 +193,16 @@ Keeping the hand-written row types honest (no ORM, no codegen): list columns exp
 `SELECT *`); copy nullability from the migration; new columns are nullable or have a default;
 when a CHECK changes, update `web/src/server/db/enums.ts`. Data queries start with
 `requireSessionUserId()`: `user_id` comes from the session, never the request.
+
+**`/ios`** (iPhone app; not in CI. Installing it on a phone: `ios/README.md`):
+
+```sh
+xcodebuild test -project ios/Kinji.xcodeproj -scheme Kinji \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath ios/build
+```
+
+The Apple team ID goes in `ios/Config/Local.xcconfig` (gitignored), never in the project file. Xcode
+writes it into `project.pbxproj` if you pick a team in the Signing tab: don't commit that.
 
 ## Conventions
 

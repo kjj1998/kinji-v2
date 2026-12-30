@@ -1,0 +1,129 @@
+import Foundation
+
+enum APIError: Error, Equatable {
+    case signedOut, badLogin, tooManyAttempts
+    /// No connection, the server is down, or an answer that makes no sense.
+    case unreachable
+}
+
+protocol KinjiAPI: Sendable {
+    /// Returns the login token.
+    func signIn(username: String, password: String) async throws -> String
+    func signOut(token: String) async throws
+    func review(token: String) async throws -> ReviewPage
+    func approve(token: String, id: String, version: String) async throws -> SaveResult
+    func save(token: String, id: String, change: Change) async throws -> SaveResult
+}
+
+struct APIClient: KinjiAPI {
+    private let baseURL: URL
+    private let session: URLSession
+
+    init(baseURL: URL, configuration: URLSessionConfiguration = Self.privateConfiguration) {
+        self.baseURL = baseURL
+        session = URLSession(configuration: configuration)
+    }
+
+    /// Keeps nothing on the phone: no cache, no cookies, no saved passwords.
+    static var privateConfiguration: URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = 20
+        return configuration
+    }
+
+    func signIn(username: String, password: String) async throws -> String {
+        let body = ["username": username, "password": password]
+        let (_, response) = try await send("POST", "api/auth/sign-in/username", body: body)
+        switch response.statusCode {
+        case 200:
+            guard let token = response.value(forHTTPHeaderField: "set-auth-token"), !token.isEmpty
+            else { throw APIError.unreachable }
+            return token
+        // 400 and 422: a username that is too short or has characters no username can have.
+        case 400, 401, 422: throw APIError.badLogin
+        case 429: throw APIError.tooManyAttempts
+        default: throw APIError.unreachable
+        }
+    }
+
+    func signOut(token: String) async throws {
+        let (_, response) = try await send(
+            "POST", "api/auth/sign-out", token: token, body: [String: String]())
+        try check(response)
+    }
+
+    func review(token: String) async throws -> ReviewPage {
+        let (data, response) = try await send("GET", "api/v1/review", token: token)
+        return try read(data, response)
+    }
+
+    func approve(token: String, id: String, version: String) async throws -> SaveResult {
+        try await submit(token, id, "approve", ["version": version])
+    }
+
+    func save(token: String, id: String, change: Change) async throws -> SaveResult {
+        try await submit(token, id, "save", change)
+    }
+
+    private struct Answer: Decodable { let result: SaveResult }
+
+    private func submit(
+        _ token: String, _ id: String, _ action: String, _ body: some Encodable
+    ) async throws -> SaveResult {
+        let (data, response) = try await send(
+            "POST", "api/v1/review/\(id)/\(action)", token: token, body: body)
+        return try (read(data, response) as Answer).result
+    }
+
+    private func send(
+        _ method: String, _ path: String, token: String? = nil, body: (any Encodable)? = nil
+    ) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: baseURL.appending(path: path))
+        request.httpMethod = method
+        if let token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        do {
+            if let body {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONEncoder().encode(body)
+            }
+            let (data, response) = try await session.data(for: request)
+            guard let response = response as? HTTPURLResponse else { throw APIError.unreachable }
+            return (data, response)
+        } catch {
+            throw APIError.unreachable
+        }
+    }
+
+    private func check(_ response: HTTPURLResponse) throws {
+        switch response.statusCode {
+        case 200: return
+        case 401: throw APIError.signedOut
+        default: throw APIError.unreachable
+        }
+    }
+
+    private func read<T: Decodable>(_ data: Data, _ response: HTTPURLResponse) throws -> T {
+        try check(response)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            // With and without fractions of a second.
+            if let date = try? Date(text, strategy: .iso8601) { return date }
+            return try Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        }
+        do { return try decoder.decode(T.self, from: data) } catch { throw APIError.unreachable }
+    }
+}
+
+/// kinji.dev. Debug builds can use a test server on this Mac instead (see ios/README.md).
+func serverAddress(_ override: String?) -> URL {
+    if let override, let url = URL(string: override), url.host() == "localhost" { return url }
+    return URL(string: "https://kinji.dev")!
+}
