@@ -3,6 +3,7 @@ import SwiftUI
 @main struct KinjiApp: App {
     @State private var session = Session(
         api: APIClient(baseURL: Self.server), store: KeychainTokenStore())
+    @State private var cover = PrivacyCover()
     @Environment(\.scenePhase) private var phase
 
     private static var server: URL {
@@ -13,19 +14,24 @@ import SwiftUI
         #endif
     }
 
+    /// Unit tests start the app too. It must not call the live server then.
+    private static var isUnitTesting: Bool {
+        #if DEBUG
+            NSClassFromString("XCTestCase") != nil
+        #else
+            false
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
-                if session.isSignedIn {
-                    ReviewView(session: session)
+                if Self.isUnitTesting {
+                    Color.mist
+                } else if session.isSignedIn {
+                    MainTabs(session: session)
                 } else {
                     LoginView(session: session)
-                }
-            }
-            // iOS saves a picture of the app when it leaves the screen. This keeps payments out of it.
-            .overlay {
-                if phase == .background {
-                    Color.mist.overlay { KinjiMark(width: 58) }.ignoresSafeArea()
                 }
             }
             .preferredColorScheme(.light)

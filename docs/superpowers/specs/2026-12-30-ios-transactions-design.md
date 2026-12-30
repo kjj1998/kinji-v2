@@ -1,6 +1,6 @@
 # iPhone app, part 2: transactions
 
-2026-12-30. Status: waiting for the owner's approval. Builds on
+2026-12-30. Status: approved. Builds on
 [part 1](2026-12-30-ios-app-design.md): its login, security and API rules all still apply.
 
 ## Why

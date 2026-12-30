@@ -1,5 +1,16 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type ApiDeps, apiApprove, apiReview, apiSave } from "./api";
+import {
+	type ApiDeps,
+	apiAdd,
+	apiApprove,
+	apiDelete,
+	apiReview,
+	apiSave,
+	apiSaveTransaction,
+	apiSearch,
+	apiTransaction,
+	apiTransactions,
+} from "./api";
 
 const ID = "0190a000-0000-7000-8000-000000000001";
 const VERSION = "2026-12-23 10:00:00.123456+00";
@@ -40,6 +51,12 @@ const calls: [string, (r: Request) => Promise<Response>][] = [
 	["review", (r) => apiReview(r, deps)],
 	["approve", (r) => apiApprove(r, ID, deps)],
 	["save", (r) => apiSave(r, ID, deps)],
+	["transactions", (r) => apiTransactions(r, deps)],
+	["search", (r) => apiSearch(r, deps)],
+	["transaction", (r) => apiTransaction(r, ID, deps)],
+	["add", (r) => apiAdd(r, deps)],
+	["save transaction", (r) => apiSaveTransaction(r, ID, deps)],
+	["delete", (r) => apiDelete(r, ID, deps)],
 ];
 
 test.each(calls)("%s: only a bearer token counts", async (_name, call) => {
@@ -75,6 +92,12 @@ test.each([
 	const req = () => request(bearer, body);
 	await expectError(await apiApprove(req(), id, deps), 400, "bad_request");
 	await expectError(await apiSave(req(), id, deps), 400, "bad_request");
+	await expectError(
+		await apiSaveTransaction(req(), id, deps),
+		400,
+		"bad_request",
+	);
+	await expectError(await apiDelete(req(), id, deps), 400, "bad_request");
 	expect(sql).not.toHaveBeenCalled();
 });
 
@@ -121,4 +144,58 @@ test("failures say nothing and log only the code", async () => {
 	expect(log.mock.calls).toEqual(
 		Array(4).fill(["api: request failed (ECONNREFUSED)"]),
 	);
+});
+
+test("transactions: bad ids", async () => {
+	await expectError(
+		await apiTransaction(request(bearer), "1", deps),
+		400,
+		"bad_request",
+	);
+	for (const body of ["{", "[]", JSON.stringify({ id: "1", form: {} })])
+		await expectError(
+			await apiAdd(request(bearer, body), deps),
+			400,
+			"bad_request",
+		);
+	expect(sql).not.toHaveBeenCalled();
+});
+
+test("transactions: an id in the body is ignored", async () => {
+	const body = JSON.stringify({ id: ID, version: VERSION, form: {} });
+	for (const action of [apiSaveTransaction, apiDelete])
+		await expectError(
+			await action(request(bearer, body), "1", deps),
+			400,
+			"bad_request",
+		);
+});
+
+test.each([
+	{},
+	{ text: "" },
+	{ text: " k " },
+	{ text: "k\0" },
+	{ text: 12 },
+])("search needs two characters: %j", async (body) => {
+	await expectError(
+		await apiSearch(request(bearer, JSON.stringify(body)), deps),
+		400,
+		"bad_request",
+	);
+	expect(sql).not.toHaveBeenCalled();
+});
+
+// The form is refused before anything is written.
+test.each([undefined, null, {}, "form"])("a bad form: %j", async (form) => {
+	const body = JSON.stringify({ id: ID, version: VERSION, form });
+	for (const response of [
+		await apiAdd(request(bearer, body), deps),
+		await apiSaveTransaction(request(bearer, body), ID, deps),
+	]) {
+		expect(response.status).toBe(200);
+		const answer = await response.json();
+		expect(answer.result).toBe("invalid");
+		expect(answer.errors.amount).toBe("Enter an amount above 0, like 12.30");
+	}
 });

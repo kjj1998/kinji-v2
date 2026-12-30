@@ -4,6 +4,7 @@ import SwiftUI
 struct PaymentCard: View {
     let payment: Payment
     let model: ReviewModel
+    let onEdit: () -> Void
     @State private var isPicking = false
     @State private var isNaming = false
     @FocusState private var nameFocused: Bool
@@ -176,13 +177,15 @@ struct PaymentCard: View {
             case .noCategory:
                 Text("Pick a category first.").font(.kinji(15)).foregroundStyle(.slate).padding(.top, 8)
             case .noAmount:
-                Link(destination: URL(string: "https://kinji.dev/review")!) {
-                    Text("No amount. \(Text("Add it on the web app").underline().foregroundStyle(.goldInk))")
+                Button(action: onEdit) {
+                    Text("No amount. \(Text("Add it").underline().foregroundStyle(.goldInk))")
                         .font(.kinji(15))
                         .foregroundStyle(.slate)
                         .multilineTextAlignment(.leading)
                         .frame(minHeight: 44)
+                        .contentShape(.rect)
                 }
+                .buttonStyle(.plain)
             }
         }
     }

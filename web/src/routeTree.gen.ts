@@ -18,8 +18,13 @@ import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
 import { Route as AuthedTransactionsRouteImport } from './routes/_authed/transactions'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiV1ReviewIndexRouteImport } from './routes/api/v1/review/index'
+import { Route as ApiV1TransactionsIndexRouteImport } from './routes/api/v1/transactions/index'
+import { Route as ApiV1TransactionsSearchRouteImport } from './routes/api/v1/transactions/search'
 import { Route as ApiV1ReviewIdApproveRouteImport } from './routes/api/v1/review/$id/approve'
 import { Route as ApiV1ReviewIdSaveRouteImport } from './routes/api/v1/review/$id/save'
+import { Route as ApiV1TransactionsIdIndexRouteImport } from './routes/api/v1/transactions/$id/index'
+import { Route as ApiV1TransactionsIdDeleteRouteImport } from './routes/api/v1/transactions/$id/delete'
+import { Route as ApiV1TransactionsIdSaveRouteImport } from './routes/api/v1/transactions/$id/save'
 
 const AuthedRoute = AuthedRouteImport.update({
   id: '/_authed',
@@ -65,6 +70,16 @@ const ApiV1ReviewIndexRoute = ApiV1ReviewIndexRouteImport.update({
   path: '/api/v1/review/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1TransactionsIndexRoute = ApiV1TransactionsIndexRouteImport.update({
+  id: '/api/v1/transactions/',
+  path: '/api/v1/transactions/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1TransactionsSearchRoute = ApiV1TransactionsSearchRouteImport.update({
+  id: '/api/v1/transactions/search',
+  path: '/api/v1/transactions/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiV1ReviewIdApproveRoute = ApiV1ReviewIdApproveRouteImport.update({
   id: '/api/v1/review/$id/approve',
   path: '/api/v1/review/$id/approve',
@@ -73,6 +88,23 @@ const ApiV1ReviewIdApproveRoute = ApiV1ReviewIdApproveRouteImport.update({
 const ApiV1ReviewIdSaveRoute = ApiV1ReviewIdSaveRouteImport.update({
   id: '/api/v1/review/$id/save',
   path: '/api/v1/review/$id/save',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1TransactionsIdIndexRoute =
+  ApiV1TransactionsIdIndexRouteImport.update({
+    id: '/api/v1/transactions/$id/',
+    path: '/api/v1/transactions/$id/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiV1TransactionsIdDeleteRoute =
+  ApiV1TransactionsIdDeleteRouteImport.update({
+    id: '/api/v1/transactions/$id/delete',
+    path: '/api/v1/transactions/$id/delete',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiV1TransactionsIdSaveRoute = ApiV1TransactionsIdSaveRouteImport.update({
+  id: '/api/v1/transactions/$id/save',
+  path: '/api/v1/transactions/$id/save',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -84,9 +116,14 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthedSettingsRoute
   '/transactions': typeof AuthedTransactionsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/transactions/search': typeof ApiV1TransactionsSearchRoute
   '/api/v1/review/': typeof ApiV1ReviewIndexRoute
+  '/api/v1/transactions/': typeof ApiV1TransactionsIndexRoute
   '/api/v1/review/$id/approve': typeof ApiV1ReviewIdApproveRoute
   '/api/v1/review/$id/save': typeof ApiV1ReviewIdSaveRoute
+  '/api/v1/transactions/$id/delete': typeof ApiV1TransactionsIdDeleteRoute
+  '/api/v1/transactions/$id/save': typeof ApiV1TransactionsIdSaveRoute
+  '/api/v1/transactions/$id/': typeof ApiV1TransactionsIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/health': typeof HealthRoute
@@ -96,9 +133,14 @@ export interface FileRoutesByTo {
   '/transactions': typeof AuthedTransactionsRoute
   '/': typeof AuthedIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/transactions/search': typeof ApiV1TransactionsSearchRoute
   '/api/v1/review': typeof ApiV1ReviewIndexRoute
+  '/api/v1/transactions': typeof ApiV1TransactionsIndexRoute
   '/api/v1/review/$id/approve': typeof ApiV1ReviewIdApproveRoute
   '/api/v1/review/$id/save': typeof ApiV1ReviewIdSaveRoute
+  '/api/v1/transactions/$id/delete': typeof ApiV1TransactionsIdDeleteRoute
+  '/api/v1/transactions/$id/save': typeof ApiV1TransactionsIdSaveRoute
+  '/api/v1/transactions/$id': typeof ApiV1TransactionsIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -110,9 +152,14 @@ export interface FileRoutesById {
   '/_authed/transactions': typeof AuthedTransactionsRoute
   '/_authed/': typeof AuthedIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/transactions/search': typeof ApiV1TransactionsSearchRoute
   '/api/v1/review/': typeof ApiV1ReviewIndexRoute
+  '/api/v1/transactions/': typeof ApiV1TransactionsIndexRoute
   '/api/v1/review/$id/approve': typeof ApiV1ReviewIdApproveRoute
   '/api/v1/review/$id/save': typeof ApiV1ReviewIdSaveRoute
+  '/api/v1/transactions/$id/delete': typeof ApiV1TransactionsIdDeleteRoute
+  '/api/v1/transactions/$id/save': typeof ApiV1TransactionsIdSaveRoute
+  '/api/v1/transactions/$id/': typeof ApiV1TransactionsIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -124,9 +171,14 @@ export interface FileRouteTypes {
     | '/settings'
     | '/transactions'
     | '/api/auth/$'
+    | '/api/v1/transactions/search'
     | '/api/v1/review/'
+    | '/api/v1/transactions/'
     | '/api/v1/review/$id/approve'
     | '/api/v1/review/$id/save'
+    | '/api/v1/transactions/$id/delete'
+    | '/api/v1/transactions/$id/save'
+    | '/api/v1/transactions/$id/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/health'
@@ -136,9 +188,14 @@ export interface FileRouteTypes {
     | '/transactions'
     | '/'
     | '/api/auth/$'
+    | '/api/v1/transactions/search'
     | '/api/v1/review'
+    | '/api/v1/transactions'
     | '/api/v1/review/$id/approve'
     | '/api/v1/review/$id/save'
+    | '/api/v1/transactions/$id/delete'
+    | '/api/v1/transactions/$id/save'
+    | '/api/v1/transactions/$id'
   id:
     | '__root__'
     | '/_authed'
@@ -149,9 +206,14 @@ export interface FileRouteTypes {
     | '/_authed/transactions'
     | '/_authed/'
     | '/api/auth/$'
+    | '/api/v1/transactions/search'
     | '/api/v1/review/'
+    | '/api/v1/transactions/'
     | '/api/v1/review/$id/approve'
     | '/api/v1/review/$id/save'
+    | '/api/v1/transactions/$id/delete'
+    | '/api/v1/transactions/$id/save'
+    | '/api/v1/transactions/$id/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -159,9 +221,14 @@ export interface RootRouteChildren {
   HealthRoute: typeof HealthRoute
   LoginRoute: typeof LoginRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiV1TransactionsSearchRoute: typeof ApiV1TransactionsSearchRoute
   ApiV1ReviewIndexRoute: typeof ApiV1ReviewIndexRoute
+  ApiV1TransactionsIndexRoute: typeof ApiV1TransactionsIndexRoute
   ApiV1ReviewIdApproveRoute: typeof ApiV1ReviewIdApproveRoute
   ApiV1ReviewIdSaveRoute: typeof ApiV1ReviewIdSaveRoute
+  ApiV1TransactionsIdDeleteRoute: typeof ApiV1TransactionsIdDeleteRoute
+  ApiV1TransactionsIdSaveRoute: typeof ApiV1TransactionsIdSaveRoute
+  ApiV1TransactionsIdIndexRoute: typeof ApiV1TransactionsIdIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -229,6 +296,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1ReviewIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/transactions/': {
+      id: '/api/v1/transactions/'
+      path: '/api/v1/transactions'
+      fullPath: '/api/v1/transactions/'
+      preLoaderRoute: typeof ApiV1TransactionsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/transactions/search': {
+      id: '/api/v1/transactions/search'
+      path: '/api/v1/transactions/search'
+      fullPath: '/api/v1/transactions/search'
+      preLoaderRoute: typeof ApiV1TransactionsSearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/v1/review/$id/approve': {
       id: '/api/v1/review/$id/approve'
       path: '/api/v1/review/$id/approve'
@@ -241,6 +322,27 @@ declare module '@tanstack/react-router' {
       path: '/api/v1/review/$id/save'
       fullPath: '/api/v1/review/$id/save'
       preLoaderRoute: typeof ApiV1ReviewIdSaveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/transactions/$id/': {
+      id: '/api/v1/transactions/$id/'
+      path: '/api/v1/transactions/$id'
+      fullPath: '/api/v1/transactions/$id/'
+      preLoaderRoute: typeof ApiV1TransactionsIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/transactions/$id/delete': {
+      id: '/api/v1/transactions/$id/delete'
+      path: '/api/v1/transactions/$id/delete'
+      fullPath: '/api/v1/transactions/$id/delete'
+      preLoaderRoute: typeof ApiV1TransactionsIdDeleteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/transactions/$id/save': {
+      id: '/api/v1/transactions/$id/save'
+      path: '/api/v1/transactions/$id/save'
+      fullPath: '/api/v1/transactions/$id/save'
+      preLoaderRoute: typeof ApiV1TransactionsIdSaveRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -268,9 +370,14 @@ const rootRouteChildren: RootRouteChildren = {
   HealthRoute: HealthRoute,
   LoginRoute: LoginRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiV1TransactionsSearchRoute: ApiV1TransactionsSearchRoute,
   ApiV1ReviewIndexRoute: ApiV1ReviewIndexRoute,
+  ApiV1TransactionsIndexRoute: ApiV1TransactionsIndexRoute,
   ApiV1ReviewIdApproveRoute: ApiV1ReviewIdApproveRoute,
   ApiV1ReviewIdSaveRoute: ApiV1ReviewIdSaveRoute,
+  ApiV1TransactionsIdDeleteRoute: ApiV1TransactionsIdDeleteRoute,
+  ApiV1TransactionsIdSaveRoute: ApiV1TransactionsIdSaveRoute,
+  ApiV1TransactionsIdIndexRoute: ApiV1TransactionsIdIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

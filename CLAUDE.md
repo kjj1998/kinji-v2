@@ -13,7 +13,8 @@ why, what was rejected, and what is still open. Update it when a decision change
   Owns auth, API token issuance, dashboard, and the review inbox. Not in the capture path.
   Also serves the iPhone app's JSON API (`/api/v1`, `web/src/server/api.ts`), which reads only the
   `Authorization` header. Within `v1`, only add fields: installed apps can be older than the server.
-- **iPhone app:** Swift 6 and SwiftUI, iOS 18+, no outside libraries. Logs in and reviews payments.
+- **iPhone app:** Swift 6 and SwiftUI, iOS 18+, no outside libraries. Logs in, reviews payments, and
+  lists, searches, adds, edits and deletes them.
   Keeps payments only in memory and the login token in the Keychain.
 - **Lambdas:** Go on AWS Lambda, `provided.al2023` runtime, arm64, binary named `bootstrap`.
   - `ingest`: Function URL that the iPhone Shortcut calls. Stores raw events.

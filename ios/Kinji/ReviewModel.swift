@@ -1,19 +1,22 @@
 import Foundation
 import Observation
 
+/// What a screen says at the bottom.
+enum Notice: Equatable {
+    case message(String)
+    /// Shown with "Try again".
+    case unreachable
+}
+
 /// The payments waiting for review, and the changes not saved yet. Everything here is only in memory.
 @MainActor @Observable final class ReviewModel {
-    enum Notice: Equatable {
-        case message(String)
-        /// Shown with "Try again".
-        case unreachable
-    }
-
     private(set) var payments: [Payment] = []
     private(set) var categories: [Category] = []
     private(set) var hasLoaded = false
     private(set) var isLoading = false
     private(set) var notice: Notice?
+    /// Goes up each time a save ends, whatever its result.
+    private(set) var savesEnded = 0
     private var drafts: [String: Draft] = [:]
     private var cardNotices: [String: String] = [:]
     private var saving: Set<String> = []
@@ -37,6 +40,7 @@ import Observation
     func cardNotice(_ id: String) -> String? { cardNotices[id] }
     func isSaving(_ id: String) -> Bool { saving.contains(id) }
     func dismissNotice() { notice = nil }
+    func say(_ text: String) { notice = .message(text) }
 
     func pick(_ category: String, for id: String) {
         drafts[id, default: Draft()].category = category
@@ -91,7 +95,10 @@ import Observation
 
         saving.insert(id)
         cardNotices[id] = nil
-        defer { saving.remove(id) }
+        defer {
+            saving.remove(id)
+            savesEnded += 1
+        }
         do {
             let result: SaveResult
             if case .save = action, let category = draft.category ?? payment.category {

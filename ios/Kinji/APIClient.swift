@@ -13,6 +13,18 @@ protocol KinjiAPI: Sendable {
     func review(token: String) async throws -> ReviewPage
     func approve(token: String, id: String, version: String) async throws -> SaveResult
     func save(token: String, id: String, change: Change) async throws -> SaveResult
+
+    /// The server's current month when `month` is nil.
+    func transactions(token: String, month: String?, category: String?) async throws -> TransactionsPage
+    func search(token: String, text: String) async throws -> SearchPage
+    /// nil when it was deleted.
+    func transaction(token: String, id: String) async throws -> Payment?
+    /// Sending the same id again never adds a second payment.
+    func add(token: String, id: String, form: TransactionForm) async throws -> FormAnswer
+    func saveTransaction(
+        token: String, id: String, version: String, form: TransactionForm, remember: Bool
+    ) async throws -> FormAnswer
+    func delete(token: String, id: String, version: String) async throws -> FormResult
 }
 
 struct APIClient: KinjiAPI {
@@ -70,6 +82,51 @@ struct APIClient: KinjiAPI {
         try await submit(token, id, "save", change)
     }
 
+    private let transactionsPath = "api/v1/transactions"
+
+    func transactions(token: String, month: String?, category: String?) async throws -> TransactionsPage {
+        let query = [("month", month), ("category", category)].compactMap { name, value in
+            value.map { URLQueryItem(name: name, value: $0) }
+        }
+        let (data, response) = try await send("GET", transactionsPath, query: query, token: token)
+        return try read(data, response)
+    }
+
+    func search(token: String, text: String) async throws -> SearchPage {
+        let (data, response) = try await send(
+            "POST", "\(transactionsPath)/search", token: token, body: ["text": text])
+        return try read(data, response)
+    }
+
+    func transaction(token: String, id: String) async throws -> Payment? {
+        struct Latest: Decodable { let payment: Payment? }
+        let (data, response) = try await send("GET", "\(transactionsPath)/\(id)", token: token)
+        return try (read(data, response) as Latest).payment
+    }
+
+    func add(token: String, id: String, form: TransactionForm) async throws -> FormAnswer {
+        struct Body: Encodable { let id: String, form: TransactionForm }
+        let (data, response) = try await send(
+            "POST", transactionsPath, token: token, body: Body(id: id, form: form))
+        return try read(data, response)
+    }
+
+    func saveTransaction(
+        token: String, id: String, version: String, form: TransactionForm, remember: Bool
+    ) async throws -> FormAnswer {
+        struct Body: Encodable { let version: String, form: TransactionForm, remember: Bool }
+        let (data, response) = try await send(
+            "POST", "\(transactionsPath)/\(id)/save", token: token,
+            body: Body(version: version, form: form, remember: remember))
+        return try read(data, response)
+    }
+
+    func delete(token: String, id: String, version: String) async throws -> FormResult {
+        let (data, response) = try await send(
+            "POST", "\(transactionsPath)/\(id)/delete", token: token, body: ["version": version])
+        return try (read(data, response) as FormAnswer).result
+    }
+
     private struct Answer: Decodable { let result: SaveResult }
 
     private func submit(
@@ -81,9 +138,12 @@ struct APIClient: KinjiAPI {
     }
 
     private func send(
-        _ method: String, _ path: String, token: String? = nil, body: (any Encodable)? = nil
+        _ method: String, _ path: String, query: [URLQueryItem] = [], token: String? = nil,
+        body: (any Encodable)? = nil
     ) async throws -> (Data, HTTPURLResponse) {
-        var request = URLRequest(url: baseURL.appending(path: path))
+        var url = baseURL.appending(path: path)
+        if !query.isEmpty { url.append(queryItems: query) }
+        var request = URLRequest(url: url)
         request.httpMethod = method
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

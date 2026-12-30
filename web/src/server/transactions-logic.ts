@@ -98,6 +98,17 @@ export function parseCreate(raw: unknown): CreateInput {
 	return { id: parseId(id), form: form as TransactionForm };
 }
 
+// Search text from the iPhone app. One character would match nearly everything.
+export function parseSearchText(raw: unknown): string {
+	const { text } = fields(raw);
+	const clean =
+		typeof text === "string"
+			? text.replaceAll("\0", "").trim().slice(0, MAX_FILTER_LENGTH)
+			: "";
+	if (clean.length < 2) throw new Error("Invalid request");
+	return clean;
+}
+
 // Filters come from the URL, so a bad one is ignored rather than refused.
 export function parsePageSearch(raw: unknown): PageSearch {
 	const { month, category, merchant } = fields(raw);

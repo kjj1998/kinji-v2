@@ -7,13 +7,13 @@ func payment(
     id: String = "p1", version: String = "v1", merchant: String? = "Toast Box",
     raw: String? = "TOAST BOX SG", cents: Int = 1250, currency: String = "SGD",
     direction: Direction = .outflow, category: String? = "Food", confidence: Double? = 0.62,
-    canRemember: Bool = true
+    canRemember: Bool = true, at: String = "2026-12-12T00:41:00Z", status: String? = nil
 ) -> Payment {
     Payment(
-        id: id, version: version, occurredAt: Date(timeIntervalSince1970: 1_797_036_060),
+        id: id, version: version, occurredAt: try! Date(at, strategy: .iso8601),
         merchant: merchant, merchantRaw: raw, amountCents: cents, currency: currency,
         direction: direction, category: category, card: nil, notes: nil, confidence: confidence,
-        canRemember: canRemember)
+        canRemember: canRemember, status: status)
 }
 
 struct PaymentFormatTests {

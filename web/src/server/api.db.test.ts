@@ -12,7 +12,19 @@ import {
 	test,
 	vi,
 } from "vitest";
-import { type ApiDeps, apiApprove, apiReview, apiSave } from "./api";
+import {
+	type ApiDeps,
+	type ApiTransaction,
+	apiAdd,
+	apiApprove,
+	apiDelete,
+	apiReview,
+	apiSave,
+	apiSaveTransaction,
+	apiSearch,
+	apiTransaction,
+	apiTransactions,
+} from "./api";
 import { buildAuthOptions } from "./auth";
 import { createSql } from "./db/client";
 
@@ -278,4 +290,196 @@ test("save: a new name and category, remembered", async () => {
 	expect([
 		...(await admin`SELECT user_id, merchant, category FROM merchant_aliases`),
 	]).toEqual([{ user_id: me, merchant: "COS", category: "Travel" }]);
+});
+
+// --- Transactions ---
+
+const FORM = {
+	merchant: "COS",
+	category: "Shopping",
+	amount: "59.00",
+	direction: "outflow",
+	occurredAt: "2026-12-12T08:41",
+	notes: "",
+};
+
+async function get(token: string, query = "") {
+	const url = `${BASE}/api/v1/transactions${query}`;
+	const response = await apiTransactions(
+		new Request(url, { headers: as(token) }),
+		deps,
+	);
+	expect(response.status).toBe(200);
+	expect(response.headers.get("cache-control")).toBe("no-store");
+	return response.json();
+}
+async function one(token: string, id: string) {
+	const request = new Request(`${BASE}/`, { headers: as(token) });
+	return (await apiTransaction(request, id, deps)).json();
+}
+async function search(token: string, text: string) {
+	const response = await apiSearch(post("/", as(token), { text }), deps);
+	expect(response.status).toBe(200);
+	return response.json();
+}
+const names = (page: { payments: ApiTransaction[] }) =>
+	page.payments.map((p) => p.merchant);
+
+test("transactions: one month, one category, only mine", async () => {
+	const token = await tokenFor("sam");
+	const id = await seed();
+	await seed({ merchant: "Koufu", category: "Food", status: "confirmed" });
+	// 00:30 on 1 December in Singapore, still November in UTC.
+	await seed({ merchant: "Late", occurred_at: "2026-11-30T16:30:00Z" });
+	await seed({ merchant: "Older", occurred_at: "2026-10-05T00:00:00Z" });
+	await seed({ merchant: "Theirs", user_id: other });
+
+	const page = await get(token, "?month=2026-12");
+	expect(names(page).sort()).toEqual(["Cos", "Koufu", "Late"]);
+	expect(page.month).toBe("2026-12");
+	expect(page.months).toEqual(expect.arrayContaining(["2026-12", "2026-10"]));
+	expect(page.categories).toContainEqual({ name: "Food", type: "expense" });
+	const cos = page.payments.find((p: ApiTransaction) => p.id === id);
+	expect(cos).toEqual({
+		id,
+		version: await versionOf(id),
+		occurredAt: "2026-12-12T00:41:00.000Z",
+		merchant: "Cos",
+		merchantRaw: "COS SG0002",
+		amountCents: 5900,
+		currency: "SGD",
+		direction: "outflow",
+		category: "Shopping",
+		card: null,
+		notes: null,
+		status: "needs_review",
+		canRemember: true,
+	});
+	expect(names(await get(token, "?month=2026-12&category=Food"))).toEqual([
+		"Koufu",
+	]);
+	expect((await get(token, "?month=nonsense")).month).toMatch(/^\d{4}-\d{2}$/);
+});
+
+test("search: both names, every month, newest first, only mine", async () => {
+	const token = await tokenFor("sam");
+	await seed({ merchant: "Koufu", occurred_at: "2026-10-05T00:00:00Z" });
+	await seed({ merchant: "Lunch", merchant_raw: "KOUFU PTE LTD" });
+	await seed({ merchant: "100% Juice", merchant_raw: null });
+	await seed({ merchant: "a_b", merchant_raw: null });
+	await seed({ merchant: "Koufu", user_id: other });
+
+	expect(await search(token, " kOuF ")).toMatchObject({ more: false });
+	expect(names(await search(token, " kOuF "))).toEqual(["Lunch", "Koufu"]);
+	expect(names(await search(token, "0%"))).toEqual(["100% Juice"]);
+	expect(names(await search(token, "%%"))).toEqual([]);
+	expect(names(await search(token, "a_"))).toEqual(["a_b"]);
+});
+
+test("search: says when there are more than 100", async () => {
+	const token = await tokenFor("sam");
+	for (let i = 0; i < 100; i++) await seed({ merchant: "Koufu" });
+	let found = await search(token, "koufu");
+	expect([found.payments.length, found.more]).toEqual([100, false]);
+	const oldest = await seed({
+		merchant: "Koufu",
+		occurred_at: "2020-01-01T00:00:00Z",
+	});
+	found = await search(token, "koufu");
+	expect([found.payments.length, found.more]).toEqual([100, true]);
+	expect(found.payments.map((p: ApiTransaction) => p.id)).not.toContain(oldest);
+});
+
+test("add: the same form sent twice is one payment", async () => {
+	const token = await tokenFor("sam");
+	const id = crypto.randomUUID();
+	const add = async (form: unknown) =>
+		(await apiAdd(post("/", as(token), { id, form }), deps)).json();
+	expect(await add(FORM)).toEqual({ result: "saved" });
+	expect(await add({ ...FORM, amount: "60" })).toEqual({ result: "saved" });
+	const page = await get(token, "?month=2026-12");
+	expect(page.payments).toHaveLength(1);
+	expect(page.payments[0]).toMatchObject({
+		id,
+		amountCents: 6000,
+		status: "confirmed",
+		occurredAt: "2026-12-12T00:41:00.000Z",
+	});
+	expect(await add({ ...FORM, category: "Nope" })).toEqual({
+		result: "invalid",
+		errors: { category: "Pick a category" },
+	});
+	// Someone else sending my payment's id changes nothing.
+	const theirs = await apiAdd(
+		post("/", as(await tokenFor("alex")), { id, form: FORM }),
+		deps,
+	);
+	expect(await theirs.json()).toEqual({ result: "gone" });
+	expect((await one(token, id)).payment.amountCents).toBe(6000);
+});
+
+test("edit: every result", async () => {
+	const token = await tokenFor("sam");
+	const id = await seed();
+	const version = await versionOf(id);
+	const save = (body: unknown, at = id) =>
+		send(apiSaveTransaction, token, at, body);
+
+	expect(
+		await save({ version, form: { ...FORM, amount: "0" }, remember: true }),
+	).toEqual([
+		200,
+		{
+			result: "invalid",
+			errors: { amount: "Enter an amount above 0, like 12.30" },
+		},
+	]);
+	expect(await save({ version, form: FORM, remember: true })).toEqual([
+		200,
+		{ result: "saved" },
+	]);
+	const { payment } = await one(token, id);
+	expect(payment).toMatchObject({ merchant: "COS", status: "provisional" });
+	expect(
+		await admin`SELECT raw_name, merchant, category FROM merchant_aliases`,
+	).toEqual([
+		{ raw_name: "COS SG0002", merchant: "COS", category: "Shopping" },
+	]);
+	expect(await save({ version, form: FORM })).toEqual([
+		200,
+		{ result: "changed" },
+	]);
+	await admin`DELETE FROM transactions WHERE id = ${id}`;
+	expect(await save({ version: payment.version, form: FORM })).toEqual([
+		200,
+		{ result: "gone" },
+	]);
+	expect(await one(token, id)).toEqual({ payment: null });
+});
+
+test("delete: every result", async () => {
+	const token = await tokenFor("sam");
+	const id = await seed();
+	const old = await versionOf(id);
+	await admin`UPDATE transactions SET updated_at = now() + interval '1 s' WHERE id = ${id}`;
+	const remove = (version: string) => send(apiDelete, token, id, { version });
+	expect(await remove(old)).toEqual([200, { result: "changed" }]);
+	const version = await versionOf(id);
+	expect(await remove(version)).toEqual([200, { result: "deleted" }]);
+	expect(await remove(version)).toEqual([200, { result: "gone" }]);
+});
+
+test("someone else's payment can't be seen, edited or deleted", async () => {
+	const token = await tokenFor("sam");
+	const id = await seed({ user_id: other });
+	const version = await versionOf(id);
+	expect(await one(token, id)).toEqual({ payment: null });
+	expect(
+		await send(apiSaveTransaction, token, id, { version, form: FORM }),
+	).toEqual([200, { result: "gone" }]);
+	expect(await send(apiDelete, token, id, { version })).toEqual([
+		200,
+		{ result: "gone" },
+	]);
+	expect(await versionOf(id)).toBe(version);
 });

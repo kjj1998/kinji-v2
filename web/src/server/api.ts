@@ -1,4 +1,4 @@
-// The JSON API for the iPhone app: the review inbox. It reads only the Authorization header, never
+// The JSON API for the iPhone app: the review inbox and transactions. It reads only the Authorization header, never
 // the cookie, so another website can't make a browser send a request that counts.
 //
 // Installed apps can be older than the server: within v1, only add fields.
@@ -7,12 +7,29 @@ import type postgres from "postgres";
 import { canRemember } from "../lib/merchant";
 import { getAuth } from "./auth";
 import { sql } from "./db/client";
-import type { Direction } from "./db/enums";
+import type { Direction, TransactionStatus } from "./db/enums";
 import { approveTransaction, type ReviewRow } from "./db/review";
-import type { CategoryRow } from "./db/transactions";
+import {
+	type CategoryRow,
+	deleteTransaction,
+	getTransaction,
+	searchTransactions,
+	type TransactionRow,
+} from "./db/transactions";
 import { describeError } from "./describe-error";
 import { loadReview, parseRecategorize, recategorize } from "./review-logic";
-import { fields, parseKey } from "./transactions-logic";
+import {
+	createFromForm,
+	fields,
+	loadPage,
+	parseCreate,
+	parseId,
+	parseKey,
+	parsePageSearch,
+	parseSave,
+	parseSearchText,
+	saveFromForm,
+} from "./transactions-logic";
 
 export interface ApiPayment {
 	id: string;
@@ -35,6 +52,12 @@ export interface ApiReview {
 	payments: ApiPayment[];
 	categories: CategoryRow[];
 }
+
+export type ApiTransaction = Omit<ApiPayment, "confidence"> & {
+	status: TransactionStatus;
+};
+
+const SEARCH_LIMIT = 100;
 
 export interface ApiDeps {
 	getSession: (headers: Headers) => Promise<{ user: { id: string } } | null>;
@@ -86,7 +109,7 @@ async function answer<T>(
 	}
 }
 
-const toPayment = (row: ReviewRow): ApiPayment => ({
+const common = (row: TransactionRow) => ({
 	id: row.id,
 	version: row.version,
 	occurredAt: row.occurredAt,
@@ -98,8 +121,17 @@ const toPayment = (row: ReviewRow): ApiPayment => ({
 	category: row.category,
 	card: row.card,
 	notes: row.notes,
-	confidence: row.confidence,
 	canRemember: canRemember(row.merchantRaw),
+});
+
+const toPayment = (row: ReviewRow): ApiPayment => ({
+	...common(row),
+	confidence: row.confidence,
+});
+
+const toTransaction = (row: TransactionRow): ApiTransaction => ({
+	...common(row),
+	status: row.status,
 });
 
 export function apiReview(request: Request, deps = live): Promise<Response> {
@@ -139,5 +171,103 @@ export function apiSave(
 		deps,
 		async () => parseRecategorize({ ...fields(await request.json()), id }),
 		(userId, input) => recategorize(deps.sql(), userId, input),
+	);
+}
+
+// One month, the current one by default.
+export function apiTransactions(
+	request: Request,
+	deps = live,
+): Promise<Response> {
+	return answer(
+		request,
+		deps,
+		() => {
+			const query = new URL(request.url).searchParams;
+			return parsePageSearch({
+				month: query.get("month"),
+				category: query.get("category"),
+			});
+		},
+		async (userId, search) => {
+			const { rows, ...page } = await loadPage(
+				deps.sql(),
+				userId,
+				search,
+				new Date(),
+			);
+			return { ...page, payments: rows.map(toTransaction) };
+		},
+	);
+}
+
+// Every month. A POST, so the merchant isn't in the URL, where a log could keep it.
+export function apiSearch(request: Request, deps = live): Promise<Response> {
+	return answer(
+		request,
+		deps,
+		async () => parseSearchText(await request.json()),
+		async (userId, text) => {
+			const { rows, more } = await searchTransactions(
+				deps.sql(),
+				userId,
+				text,
+				SEARCH_LIMIT,
+			);
+			return { payments: rows.map(toTransaction), more };
+		},
+	);
+}
+
+export function apiTransaction(
+	request: Request,
+	id: string,
+	deps = live,
+): Promise<Response> {
+	return answer(
+		request,
+		deps,
+		() => parseId(id),
+		async (userId, key) => {
+			const row = await getTransaction(deps.sql(), userId, key);
+			return { payment: row && toTransaction(row) };
+		},
+	);
+}
+
+export function apiAdd(request: Request, deps = live): Promise<Response> {
+	return answer(
+		request,
+		deps,
+		async () => parseCreate(await request.json()),
+		(userId, input) => createFromForm(deps.sql(), userId, input),
+	);
+}
+
+export function apiSaveTransaction(
+	request: Request,
+	id: string,
+	deps = live,
+): Promise<Response> {
+	return answer(
+		request,
+		deps,
+		async () => parseSave({ ...fields(await request.json()), id }),
+		(userId, input) => saveFromForm(deps.sql(), userId, input),
+	);
+}
+
+export function apiDelete(
+	request: Request,
+	id: string,
+	deps = live,
+): Promise<Response> {
+	return answer(
+		request,
+		deps,
+		async () => parseKey({ ...fields(await request.json()), id }),
+		async (userId, { id, version }) => ({
+			result: await deleteTransaction(deps.sql(), userId, id, version),
+		}),
 	);
 }

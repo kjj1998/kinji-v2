@@ -8,6 +8,7 @@ final class StubServer: Sendable {
     struct Seen: Sendable {
         var method: String
         var path: String
+        var query: String?
         var headers: [String: String]
         var body: Data
         var json: [String: any Sendable] {
@@ -58,7 +59,7 @@ private final class StubProtocol: URLProtocol {
             return
         }
         let seen = StubServer.Seen(
-            method: request.httpMethod ?? "", path: url.path(),
+            method: request.httpMethod ?? "", path: url.path(), query: url.query(),
             headers: request.allHTTPHeaderFields ?? [:], body: Self.body(of: request))
         switch server.answer(seen) {
         case .offline:

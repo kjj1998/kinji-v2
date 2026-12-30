@@ -74,17 +74,48 @@ func signedAmount(_ payment: Payment) -> String {
     return "\(sign)\(currency)\(dollars).\(rest.count == 1 ? "0" : "")\(rest)"
 }
 
-/// "Sat 12 Dec, 08:41", in Singapore time.
-func paymentDate(_ date: Date) -> String { singaporeTime.string(from: date) }
+/// 123405 -> "1234.05", for the amount field.
+func plainAmount(_ cents: Int) -> String {
+    let digits = String(cents.magnitude)
+    let padded = String(repeating: "0", count: max(0, 3 - digits.count)) + digits
+    return "\(cents < 0 ? "-" : "")\(padded.dropLast(2)).\(padded.suffix(2))"
+}
 
-private let singaporeTime: DateFormatter = {
+// Dates are in Singapore time wherever the phone is.
+
+let singapore = TimeZone(identifier: "Asia/Singapore")!
+
+/// "Sat 12 Dec, 08:41"
+func paymentDate(_ date: Date) -> String { dateAndTime.string(from: date) }
+/// "Sat 12 Dec"
+func paymentDay(_ date: Date) -> String { day.string(from: date) }
+/// "08:41"
+func paymentTime(_ date: Date) -> String { time.string(from: date) }
+/// "2026-12-12T08:41", as the form sends it.
+func formTime(_ date: Date) -> String { formFormat.string(from: date) }
+func date(fromForm text: String) -> Date? { formFormat.date(from: text) }
+
+private let dateAndTime = formatter("EEE d MMM, HH:mm")
+private let day = formatter("EEE d MMM")
+private let time = formatter("HH:mm")
+private let formFormat = formatter("yyyy-MM-dd'T'HH:mm")
+
+private func formatter(_ format: String) -> DateFormatter {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.timeZone = TimeZone(identifier: "Asia/Singapore")
-    formatter.dateFormat = "EEE d MMM, HH:mm"
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.timeZone = singapore
+    formatter.dateFormat = format
     return formatter
-}()
+}
 
-private func trimmed(_ text: String) -> String {
+/// What was typed, with a point for the cents. A phone set to a region that writes 12,30 has a comma
+/// on its number pad.
+func amountText(_ typed: String, decimalSeparator: String) -> String {
+    guard decimalSeparator == ",", typed.contains(",") else { return typed }
+    return typed.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+}
+
+func trimmed(_ text: String) -> String {
     text.trimmingCharacters(in: .whitespacesAndNewlines)
 }

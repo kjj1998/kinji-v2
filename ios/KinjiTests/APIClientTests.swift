@@ -147,3 +147,67 @@ private let reviewJSON = #"""
       "card":null,"notes":null,"confidence":null,"canRemember":false,"addedLater":1}],
      "categories":[{"name":"Food","type":"expense"},{"name":"Travel","type":"brand new"}]}
     """#
+
+struct TransactionsAPITests {
+    private let form = TransactionForm(
+        merchant: "COS", category: "Shopping", amount: "59", direction: "outflow",
+        occurredAt: "2026-12-12T08:41", notes: "")
+    private let payment = #"""
+        {"id":"p1","version":"v1","occurredAt":"2026-12-12T00:41:00.000Z","merchant":"COS",
+         "merchantRaw":null,"amountCents":5900,"currency":"SGD","direction":"outflow",
+         "category":"Shopping","card":null,"notes":null,"status":"needs_review","canRemember":false}
+        """#
+
+    @Test func aMonth() async throws {
+        let server = StubServer(
+            .http(200, #"{"month":"2026-12","months":["2026-12","2026-10"],"categories":[],"payments":[\#(payment)]}"#))
+        let page = try await server.client.transactions(token: "t", month: "2026-12", category: "Food & Drink")
+        #expect(page.month == Month("2026-12"))
+        #expect(page.months.count == 2)
+        #expect(page.payments.first?.needsReview == true)
+        let request = try #require(server.seen.first)
+        #expect(request.path == "/api/v1/transactions")
+        #expect(request.query == "month=2026-12&category=Food%20%26%20Drink")
+        _ = try await server.client.transactions(token: "t", month: nil, category: nil)
+        #expect(server.seen[1].query == nil)
+    }
+
+    @Test func searchIsNotInTheAddress() async throws {
+        let server = StubServer(.http(200, #"{"payments":[],"more":true}"#))
+        #expect(try await server.client.search(token: "t", text: "koufu").more)
+        let request = try #require(server.seen.first)
+        #expect(request.path == "/api/v1/transactions/search")
+        #expect(request.query == nil)
+        #expect(request.json["text"] as? String == "koufu")
+    }
+
+    @Test func theLatestVersion() async throws {
+        let server = StubServer(.http(200, #"{"payment":\#(payment)}"#), .http(200, #"{"payment":null}"#))
+        #expect(try await server.client.transaction(token: "t", id: "p1")?.merchant == "COS")
+        #expect(try await server.client.transaction(token: "t", id: "p1") == nil)
+    }
+
+    @Test func writing() async throws {
+        let server = StubServer(
+            .http(200, #"{"result":"saved"}"#),
+            .http(200, #"{"result":"invalid","errors":{"amount":"Enter an amount"}}"#),
+            .http(200, #"{"result":"deleted"}"#), .http(200, #"{"result":"archived"}"#))
+        let client = server.client
+        #expect(try await client.add(token: "t", id: "n1", form: form).result == .saved)
+        #expect(server.seen[0].path == "/api/v1/transactions")
+        #expect(server.seen[0].json["id"] as? String == "n1")
+        let sent = try #require(server.seen[0].json["form"] as? [String: any Sendable])
+        #expect(sent["occurredAt"] as? String == "2026-12-12T08:41")
+        #expect(sent.count == 6)
+
+        let answer = try await client.saveTransaction(
+            token: "t", id: "p1", version: "v1", form: form, remember: true)
+        #expect(answer == FormAnswer(result: .invalid, errors: ["amount": "Enter an amount"]))
+        #expect(server.seen[1].path == "/api/v1/transactions/p1/save")
+        #expect(server.seen[1].json["remember"] as? Bool == true)
+
+        #expect(try await client.delete(token: "t", id: "p1", version: "v1") == .deleted)
+        #expect(server.seen[2].path == "/api/v1/transactions/p1/delete")
+        #expect(try await client.delete(token: "t", id: "p1", version: "v1") == .unknown)
+    }
+}

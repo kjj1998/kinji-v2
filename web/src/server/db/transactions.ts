@@ -94,6 +94,24 @@ export async function listTransactions(
 	return rows.map(toRow);
 }
 
+// Every month, by either name. more: there are others beyond the limit.
+export async function searchTransactions(
+	sql: postgres.Sql,
+	userId: string,
+	text: string,
+	limit: number,
+): Promise<{ rows: TransactionRow[]; more: boolean }> {
+	const pattern = likePattern(text);
+	const rows = await sql<StoredRow[]>`
+		SELECT ${columns(sql)}
+		FROM transactions
+		WHERE user_id = ${userId}
+			AND (merchant ILIKE ${pattern} OR merchant_raw ILIKE ${pattern})
+		ORDER BY occurred_at DESC, id DESC
+		LIMIT ${limit + 1}`;
+	return { rows: rows.slice(0, limit).map(toRow), more: rows.length > limit };
+}
+
 export async function getTransaction(
 	sql: postgres.Sql,
 	userId: string,

@@ -11,7 +11,7 @@ import Testing
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.backgroundColor = .red
-        window.rootViewController = UIHostingController(rootView: ReviewView(session: session))
+        window.rootViewController = UIHostingController(rootView: MainTabs(session: session))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(800))

@@ -18,6 +18,52 @@ import Testing
     static func page(_ payments: [Payment], categories: [String] = ["Food", "Travel"]) -> ReviewPage {
         ReviewPage(payments: payments, categories: categories.map { Category(name: $0, type: "expense") })
     }
+    var month: Result<TransactionsPage, APIError> = .failure(.unreachable)
+    var found: Result<SearchPage, APIError> = .failure(.unreachable)
+    var latest: Result<Payment?, APIError> = .success(nil)
+    var answer: Result<FormAnswer, APIError> = .success(FormAnswer(result: .saved))
+    var deleted: Result<FormResult, APIError> = .success(.deleted)
+    private(set) var forms: [TransactionForm] = []
+    private(set) var remembered: [Bool] = []
+    private(set) var ids: [String] = []
+
+    func transactions(token: String, month text: String?, category: String?) async throws -> TransactionsPage {
+        sent.append("month \(text ?? "-") \(category ?? "-")")
+        let page = month
+        await beforeReview?()
+        return try page.get()
+    }
+    func search(token: String, text: String) async throws -> SearchPage {
+        sent.append("search \(text)")
+        let page = found
+        await beforeReview?()
+        return try page.get()
+    }
+    func transaction(token: String, id: String) async throws -> Payment? {
+        sent.append("latest \(id)")
+        return try latest.get()
+    }
+    func add(token: String, id: String, form: TransactionForm) async throws -> FormAnswer {
+        sent.append("add")
+        ids.append(id)
+        forms.append(form)
+        await beforeResult?()
+        return try answer.get()
+    }
+    func saveTransaction(
+        token: String, id: String, version: String, form: TransactionForm, remember: Bool
+    ) async throws -> FormAnswer {
+        sent.append("edit \(id) \(version)")
+        forms.append(form)
+        remembered.append(remember)
+        await beforeResult?()
+        return try answer.get()
+    }
+    func delete(token: String, id: String, version: String) async throws -> FormResult {
+        sent.append("delete \(id) \(version)")
+        await beforeResult?()
+        return try deleted.get()
+    }
     func signIn(username: String, password: String) async throws -> String { "t" }
     func signOut(token: String) async throws {}
     func review(token: String) async throws -> ReviewPage {
@@ -56,6 +102,18 @@ import Testing
         let model = ReviewModel(session: session, settle: .zero)
         await model.load()
         return (model, api, session)
+    }
+
+    @Test func everySaveIsCountedOnceItEnds() async {
+        let api = FakeAPI([payment(id: "a"), payment(id: "b")])
+        let model = ReviewModel(session: Session(api: api, store: MemoryTokenStore("t")), settle: .zero)
+        await model.load()
+        #expect(model.savesEnded == 0)
+        await model.submit("a")
+        #expect(model.savesEnded == 1)
+        api.result = .failure(.unreachable)
+        await model.submit("b")
+        #expect(model.savesEnded == 2, "it may have been saved")
     }
 
     @Test func approving() async {
