@@ -22,21 +22,28 @@ Code: [`handler.go`](../../lambdas/internal/ingest/handler.go), `Handle`.
 7. Reply `202`.
 
 ```mermaid
-flowchart TD
-    phone[iPhone Shortcut] --> request{"POST, up to 16 KiB?"}
-    request -- no --> bad["4xx: nothing stored"]
-    request -- yes --> token{"Valid token?"}
-    token -- no --> bad
-    token -- yes --> source{"Known source?"}
-    source -- no --> bad
-    source -- yes --> otp{"Looks like a one-time code?"}
-    otp -- yes --> dropped["202 dropped: nothing stored"]
-    otp -- no --> store[("Store in capture_events")]
-    store -- fails --> error["500: nothing stored"]
-    store -- already there --> duplicate["202 duplicate: not queued"]
-    store -- new --> queue["Put its ID on the queue"]
-    queue --> accepted["202 accepted"]
-    queue -. "if this fails, the sweeper queues it later" .-> accepted
+flowchart LR
+    phone(["📱 iPhone Shortcut"]) --> checks("Steps 1–3<br/>Is the request valid?")
+    checks -->|yes| otp("Step 4<br/>One-time code?")
+    otp -->|no| store("Step 5<br/>Store it")
+    store -->|new| queue("Step 6<br/>Queue its ID")
+    queue --> accepted["<b>202</b> accepted"]
+
+    checks -->|no| bad["<b>4xx</b><br/>nothing stored"]
+    otp -->|yes| dropped["<b>202</b> dropped<br/>nothing stored"]
+    store -->|seen before| duplicate["<b>202</b> duplicate<br/>not queued"]
+    store -->|fails| error["<b>500</b><br/>nothing stored"]
+
+    classDef step fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef good fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef stopped fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef failed fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    classDef outside fill:#f3f4f6,stroke:#6b7280,color:#1f2937
+    class checks,otp,store,queue step
+    class accepted good
+    class dropped,duplicate stopped
+    class bad,error failed
+    class phone outside
 ```
 
 ## Rules

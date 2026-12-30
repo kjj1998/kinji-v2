@@ -209,6 +209,7 @@ func (h *Handler) process(ctx context.Context, id uuid.UUID, categories []llm.Ca
 	var alertTxnID, matchedTxnID uuid.UUID
 
 	err = h.Store.InTx(ctx, func(q TxQueries) error {
+		// Lock the capture event row to prevent another db transaction from accessing
 		status, err := q.LockCaptureEvent(ctx, id)
 		if err != nil {
 			return fmt.Errorf("lock event row: %w", err)
