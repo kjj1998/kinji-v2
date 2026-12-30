@@ -17,6 +17,8 @@ struct ReviewView: View {
                     header
                     ForEach(model.payments) { PaymentCard(payment: $0, model: model) }
                 }
+                // Without cards, nothing else makes the page as wide as the screen.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
                 .animation(.snappy, value: model.payments.map(\.id))
@@ -98,7 +100,9 @@ struct ReviewView: View {
         if model.hasLoaded {
             VStack(spacing: 0) {
                 KinjiMark(width: 58)
-                Text("Nothing to review").font(.kinji(21, .bold, relativeTo: .title3)).padding(.top, 20)
+                Text("Nothing to review")
+                    .font(.kinji(21, .bold, relativeTo: .title3)).multilineTextAlignment(.center)
+                    .padding(.top, 20)
                 Text("New payments that need a look will show up here.")
                     .font(.kinji(16)).foregroundStyle(.slate).multilineTextAlignment(.center)
                     .padding(.top, 4)

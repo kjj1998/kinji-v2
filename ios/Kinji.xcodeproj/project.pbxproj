@@ -5,106 +5,132 @@
 	};
 	objectVersion = 77;
 	objects = {
-		0000C1A0000000000000000A = {isa = PBXFileSystemSynchronizedRootGroup; path = Kinji; sourceTree = "<group>"; };
-		0000C1A0000000000000000B = {isa = PBXFileSystemSynchronizedRootGroup; path = KinjiTests; sourceTree = "<group>"; };
-		0000C1A0000000000000000C = {isa = PBXFileSystemSynchronizedRootGroup; path = Config; sourceTree = "<group>"; };
-		0000C1A00000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kinji.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		0000C1A00000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KinjiTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		0000C1A0000000000000000D = {isa = PBXGroup; children = (0000C1A00000000000000003, 0000C1A00000000000000004, ); name = Products; sourceTree = "<group>"; };
-		0000C1A0000000000000000E = {isa = PBXGroup; children = (0000C1A0000000000000000A, 0000C1A0000000000000000B, 0000C1A0000000000000000C, 0000C1A0000000000000000D, ); sourceTree = "<group>"; };
-		0000C1A0000000000000001E = {isa = PBXContainerItemProxy; containerPortal = 0000C1A00000000000000005; proxyType = 1; remoteGlobalIDString = 0000C1A00000000000000001; remoteInfo = Kinji; };
-		0000C1A0000000000000001F = {isa = PBXTargetDependency; target = 0000C1A00000000000000001; targetProxy = 0000C1A0000000000000001E; };
-		0000C1A00000000000000028 = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
+
+/* Begin PBXContainerItemProxy section */
+		0000C1A0000000000000001E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0000C1A00000000000000005 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0000C1A00000000000000001;
+			remoteInfo = Kinji;
 		};
-		0000C1A00000000000000029 = {
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0000C1A00000000000000003 /* Kinji.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kinji.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0000C1A00000000000000004 /* KinjiTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KinjiTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		0000C1A0000000000000000A /* Kinji */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Kinji;
+			sourceTree = "<group>";
+		};
+		0000C1A0000000000000000B /* KinjiTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = KinjiTests;
+			sourceTree = "<group>";
+		};
+		0000C1A0000000000000000C /* Config */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Config;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		0000C1A00000000000000029 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		0000C1A0000000000000002A = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		0000C1A0000000000000002C = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		0000C1A0000000000000002D = {
+		0000C1A0000000000000002D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		0000C1A0000000000000002E = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0000C1A0000000000000000D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0000C1A00000000000000003 /* Kinji.app */,
+				0000C1A00000000000000004 /* KinjiTests.xctest */,
 			);
-			runOnlyForDeploymentPostprocessing = 0;
+			name = Products;
+			sourceTree = "<group>";
 		};
-		0000C1A00000000000000001 = {
+		0000C1A0000000000000000E = {
+			isa = PBXGroup;
+			children = (
+				0000C1A0000000000000000A /* Kinji */,
+				0000C1A0000000000000000B /* KinjiTests */,
+				0000C1A0000000000000000C /* Config */,
+				0000C1A0000000000000000D /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0000C1A00000000000000001 /* Kinji */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 0000C1A0000000000000003D;
+			buildConfigurationList = 0000C1A0000000000000003D /* Build configuration list for PBXNativeTarget "Kinji" */;
 			buildPhases = (
-				0000C1A00000000000000028,
-				0000C1A00000000000000029,
-				0000C1A0000000000000002A,
+				0000C1A00000000000000028 /* Sources */,
+				0000C1A00000000000000029 /* Frameworks */,
+				0000C1A0000000000000002A /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				0000C1A0000000000000000A,
+				0000C1A0000000000000000A /* Kinji */,
 			);
 			name = Kinji;
 			productName = Kinji;
-			productReference = 0000C1A00000000000000003;
+			productReference = 0000C1A00000000000000003 /* Kinji.app */;
 			productType = "com.apple.product-type.application";
 		};
-		0000C1A00000000000000002 = {
+		0000C1A00000000000000002 /* KinjiTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 0000C1A0000000000000003E;
+			buildConfigurationList = 0000C1A0000000000000003E /* Build configuration list for PBXNativeTarget "KinjiTests" */;
 			buildPhases = (
-				0000C1A0000000000000002C,
-				0000C1A0000000000000002D,
-				0000C1A0000000000000002E,
+				0000C1A0000000000000002C /* Sources */,
+				0000C1A0000000000000002D /* Frameworks */,
+				0000C1A0000000000000002E /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-				0000C1A0000000000000001F,
+				0000C1A0000000000000001F /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				0000C1A0000000000000000B,
+				0000C1A0000000000000000B /* KinjiTests */,
 			);
 			name = KinjiTests;
 			productName = KinjiTests;
-			productReference = 0000C1A00000000000000004;
+			productReference = 0000C1A00000000000000004 /* KinjiTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
-		0000C1A00000000000000005 = {
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0000C1A00000000000000005 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2730;
 				LastUpgradeCheck = 2730;
 			};
-			buildConfigurationList = 0000C1A0000000000000003C;
+			buildConfigurationList = 0000C1A0000000000000003C /* Build configuration list for PBXProject "Kinji" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -114,31 +140,76 @@
 			mainGroup = 0000C1A0000000000000000E;
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
-			productRefGroup = 0000C1A0000000000000000D;
+			productRefGroup = 0000C1A0000000000000000D /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				0000C1A00000000000000001,
-				0000C1A00000000000000002,
+				0000C1A00000000000000001 /* Kinji */,
+				0000C1A00000000000000002 /* KinjiTests */,
 			);
 		};
-		0000C1A00000000000000032 = {
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0000C1A0000000000000002A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0000C1A0000000000000002E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0000C1A00000000000000028 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0000C1A0000000000000002C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0000C1A0000000000000001F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0000C1A00000000000000001 /* Kinji */;
+			targetProxy = 0000C1A0000000000000001E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0000C1A00000000000000032 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReferenceAnchor = 0000C1A0000000000000000C;
+			baseConfigurationReferenceAnchor = 0000C1A0000000000000000C /* Config */;
 			baseConfigurationReferenceRelativePath = Debug.xcconfig;
 			buildSettings = {
 			};
 			name = Debug;
 		};
-		0000C1A00000000000000033 = {
+		0000C1A00000000000000033 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReferenceAnchor = 0000C1A0000000000000000C;
+			baseConfigurationReferenceAnchor = 0000C1A0000000000000000C /* Config */;
 			baseConfigurationReferenceRelativePath = Release.xcconfig;
 			buildSettings = {
 			};
 			name = Release;
 		};
-		0000C1A00000000000000034 = {
+		0000C1A00000000000000034 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -148,13 +219,16 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Light;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.kinji.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
 		};
-		0000C1A00000000000000035 = {
+		0000C1A00000000000000035 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -164,13 +238,16 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIUserInterfaceStyle = Light;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.kinji.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;
 		};
-		0000C1A00000000000000036 = {
+		0000C1A00000000000000036 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
@@ -180,7 +257,7 @@
 			};
 			name = Debug;
 		};
-		0000C1A00000000000000037 = {
+		0000C1A00000000000000037 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
@@ -190,33 +267,37 @@
 			};
 			name = Release;
 		};
-		0000C1A0000000000000003C = {
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0000C1A0000000000000003C /* Build configuration list for PBXProject "Kinji" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				0000C1A00000000000000032,
-				0000C1A00000000000000033,
+				0000C1A00000000000000032 /* Debug */,
+				0000C1A00000000000000033 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		0000C1A0000000000000003D = {
+		0000C1A0000000000000003D /* Build configuration list for PBXNativeTarget "Kinji" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				0000C1A00000000000000034,
-				0000C1A00000000000000035,
+				0000C1A00000000000000034 /* Debug */,
+				0000C1A00000000000000035 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		0000C1A0000000000000003E = {
+		0000C1A0000000000000003E /* Build configuration list for PBXNativeTarget "KinjiTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				0000C1A00000000000000036,
-				0000C1A00000000000000037,
+				0000C1A00000000000000036 /* Debug */,
+				0000C1A00000000000000037 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+/* End XCConfigurationList section */
 	};
-	rootObject = 0000C1A00000000000000005;
+	rootObject = 0000C1A00000000000000005 /* Project object */;
 }
