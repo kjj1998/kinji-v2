@@ -28,6 +28,24 @@ import Testing
     private(set) var remembered: [Bool] = []
     private(set) var ids: [String] = []
 
+    /// In order. The last one repeats.
+    var chat: [Result<ChatAnswer, APIError>] = [.failure(.unreachable)]
+    var categories: Result<[Kinji.Category], APIError> = .failure(.unreachable)
+    var beforeChat: (() async -> Void)?
+    private(set) var histories: [[JSONValue]] = []
+    private(set) var currencies: [String?] = []
+
+    func ask(token: String, text: String, history: [JSONValue]) async throws -> ChatAnswer {
+        sent.append("chat \(text) \(history.count)")
+        histories.append(history)
+        let answer = chat.count > 1 ? chat.removeFirst() : chat[0]
+        await beforeChat?()
+        return try answer.get()
+    }
+    func categories(token: String) async throws -> [Kinji.Category] {
+        sent.append("categories")
+        return try categories.get()
+    }
     func dashboard(token: String, month text: String?) async throws -> DashboardPage {
         sent.append("dashboard \(text ?? "-")")
         let page = dashboard
@@ -50,9 +68,10 @@ import Testing
         sent.append("latest \(id)")
         return try latest.get()
     }
-    func add(token: String, id: String, form: TransactionForm) async throws -> FormAnswer {
+    func add(token: String, id: String, form: TransactionForm, currency: String?) async throws -> FormAnswer {
         sent.append("add")
         ids.append(id)
+        currencies.append(currency)
         forms.append(form)
         await beforeResult?()
         return try answer.get()

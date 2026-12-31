@@ -96,7 +96,7 @@ import Observation
                         token: token, id: payment.id, version: payment.version, form: form,
                         remember: remember && rememberLabel != nil)
                 } else {
-                    try await session.api.add(token: token, id: newID, form: form)
+                    try await session.api.add(token: token, id: newID, form: form, currency: nil)
                 }
             switch answer.result {
             case .saved:

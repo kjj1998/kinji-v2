@@ -75,6 +75,9 @@ The mockups are in `.superpowers/brainstorm/ios-app/mockups4.html` (not in git).
 - A category you chose for this merchant before wins over the assistant's guess, as in the bot.
 - If you correct a payment you already added, no new card appears. The app says it is already saved, and to tap
   it to change it.
+- If you correct a payment whose **Add** got no answer, the new card changes that payment if it was saved. If the
+  currency is what changed, the app asks you to try the first card again, because a saved payment's currency can't
+  change.
 - The amount must be a number you typed. If it's missing, the assistant asks.
 
 ### How long the chat lasts

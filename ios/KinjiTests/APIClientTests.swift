@@ -60,6 +60,44 @@ struct APIClientTests {
         #expect(page.categories.map(\.name) == ["Food", "Travel"])
     }
 
+    @Test func chatSendsTheTurnsBackAsTheyCame() async throws {
+        let turn = #"{"at":"2026-12-20T04:00:00Z","question":"q","reply":"","searches":[{"tool":"t","args":{"limit":5,"x":0.5,"y":null,"z":[true]}}]}"#
+        let server = StubServer(.http(200, """
+            {"text":null,"new_field":1,"cards":[{"title":"Food","totals":[{"amount":"$2.00","note":"1 transaction"}],
+             "sections":[{"title":null,"rows":[{"id":"p1","name":"Koufu","note":null,"amount":"$2.00","tone":"in","share":0.5}]}],"footer":null}],
+             "payments":[{"merchant":"Dinner","amount":"42.50","amountText":"$42.50","currency":"SGD","direction":"outflow",
+              "occurredAt":"2026-12-19T04:00:00Z","dateText":"Sat 19 Dec","category":null,"notes":null,"similar":[{"text":"Soup"}],"replaces":null}],
+             "turn":\(turn)}
+            """))
+        let answer = try await server.client.ask(token: "abc", text: "how much?", history: [])
+        #expect(answer.text == nil)
+        #expect(answer.cards[0].sections[0].rows[0].id == "p1")
+        #expect(answer.payments[0].similar.map(\.text) == ["Soup"])
+
+        _ = try await server.client.ask(token: "abc", text: "and?", history: [try #require(answer.turn)])
+        let request = try #require(server.seen.last)
+        #expect(request.method == "POST")
+        #expect(request.path == "/api/v1/chat")
+        #expect(request.headers["Authorization"] == "Bearer abc")
+        let sent = try #require(JSONSerialization.jsonObject(with: request.body) as? NSDictionary)
+        let want = try JSONSerialization.jsonObject(with: Data(#"{"text":"and?","history":[\#(turn)]}"#.utf8))
+        #expect(sent == want as? NSDictionary)
+        // Go refuses 5.0 where it wants a whole number.
+        #expect(String(decoding: request.body, as: UTF8.self).contains(#""limit":5}"#) || String(decoding: request.body, as: UTF8.self).contains(#""limit":5,"#))
+    }
+
+    @Test func categoriesAndCurrency() async throws {
+        let server = StubServer(
+            .http(200, #"{"categories":[{"name":"Food","type":"expense"}]}"#), .http(200, #"{"result":"saved"}"#))
+        #expect(try await server.client.categories(token: "t").map(\.name) == ["Food"])
+        let form = TransactionForm(merchant: "", category: "", amount: "", direction: "", occurredAt: "", notes: "")
+        _ = try await server.client.add(token: "t", id: "1", form: form, currency: "MYR")
+        _ = try await server.client.add(token: "t", id: "1", form: form, currency: nil)
+        #expect(server.seen[0].path == "/api/v1/categories")
+        #expect(server.seen[1].json["currency"] as? String == "MYR")
+        #expect(server.seen[2].json.keys.contains("currency") == false)
+    }
+
     @Test func aCookieFromTheServerIsNeverSentBack() async throws {
         let server = StubServer(
             .http(200, "{}", headers: ["set-auth-token": "abc", "Set-Cookie": "s=1; Path=/"]),
@@ -193,7 +231,7 @@ struct TransactionsAPITests {
             .http(200, #"{"result":"invalid","errors":{"amount":"Enter an amount"}}"#),
             .http(200, #"{"result":"deleted"}"#), .http(200, #"{"result":"archived"}"#))
         let client = server.client
-        #expect(try await client.add(token: "t", id: "n1", form: form).result == .saved)
+        #expect(try await client.add(token: "t", id: "n1", form: form, currency: nil).result == .saved)
         #expect(server.seen[0].path == "/api/v1/transactions")
         #expect(server.seen[0].json["id"] as? String == "n1")
         let sent = try #require(server.seen[0].json["form"] as? [String: any Sendable])

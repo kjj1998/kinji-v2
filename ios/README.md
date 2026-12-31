@@ -1,10 +1,11 @@
 # kinji for iPhone
 
-A SwiftUI app for [kinji.dev](https://kinji.dev). It clears the review list, shows a month's spending, and lists,
-searches, adds, edits and deletes payments. It has no outside libraries. The designs are
+A SwiftUI app for [kinji.dev](https://kinji.dev). It clears the review list, shows a month's spending, lists,
+searches, adds, edits and deletes payments, and answers typed questions about them. It has no outside libraries. The designs are
 [part 1, log in and review](../docs/superpowers/specs/2026-12-30-ios-app-design.md),
-[part 2, transactions](../docs/superpowers/specs/2026-12-30-ios-transactions-design.md) and
-[part 3, dashboard](../docs/superpowers/specs/2026-12-30-ios-dashboard-design.md).
+[part 2, transactions](../docs/superpowers/specs/2026-12-30-ios-transactions-design.md),
+[part 3, dashboard](../docs/superpowers/specs/2026-12-30-ios-dashboard-design.md) and
+[part 4, chat](../docs/superpowers/specs/2026-12-31-ios-chat-design.md).
 
 ## Install it on your iPhone
 
@@ -48,11 +49,12 @@ Scheme, Run, Arguments**). Only `localhost` is accepted, and release builds igno
 | `DashboardModel.swift` | The month on the dashboard and its figures, which all come from the server |
 | `TransactionsModel.swift` | The transactions list: month, category and search |
 | `TransactionFormModel.swift` | One add or edit form, from opening to closing |
+| `ChatModel.swift` | The conversation, and the payments typed into it. Cleared when the app closes or you log out |
 | `PaymentFormat.swift` | Amounts, dates, and what each card offers |
 | `PrivacyCover.swift` | Hides payments when the app leaves the screen |
-| `LoginView`, `MainTabs`, `DashboardView`, `MonthBar`, `ReviewView`, `PaymentCard`, `TransactionsView`, `TransactionFormView`, `CategoryPicker` | The screens |
+| `LoginView`, `MainTabs`, `DashboardView`, `MonthBar`, `ReviewView`, `PaymentCard`, `TransactionsView`, `TransactionFormView`, `ChatView`, `CategoryPicker` | The screens |
 
-Payments are only ever in memory. When the app leaves the screen, a cover hides them, because iOS saves a
+Payments and the chat are only ever in memory. When the app leaves the screen, a cover hides them, because iOS saves a
 picture of the app at that moment.
 
 The API is `web/src/server/api.ts`. Installed apps can be older than the server, so within `v1` only add

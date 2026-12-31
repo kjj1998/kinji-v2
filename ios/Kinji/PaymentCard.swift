@@ -23,7 +23,7 @@ struct PaymentCard: View {
                 VStack(alignment: .leading, spacing: 4) { name; amount }
             }
             details.padding(.top, 2)
-            categoryButton.padding(.top, 12)
+            CategoryButton(category: category) { isPicking = true }.padding(.top, 12)
             remember
             if let text = model.cardNotice(payment.id) {
                 Text(text).font(.kinji(15, .semibold)).foregroundStyle(.beni).padding(.top, 10)
@@ -112,32 +112,6 @@ struct PaymentCard: View {
         }
         .font(.kinji(15))
         .foregroundStyle(.slate)
-    }
-
-    private var categoryButton: some View {
-        Button { isPicking = true } label: {
-            ViewThatFits(in: .horizontal) {
-                HStack { Text("Category").foregroundStyle(.slate); Spacer(minLength: 12); picked }
-                VStack(alignment: .leading) { Text("Category").foregroundStyle(.slate); picked }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .font(.kinji(17))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(minHeight: 46)
-            .background(.mist, in: .rect(cornerRadius: 12))
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Category")
-        .accessibilityValue(category ?? "None")
-    }
-
-    private var picked: some View {
-        HStack(spacing: 8) {
-            Text(category ?? "Pick one").font(.kinji(17, .semibold))
-            Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.slate)
-        }
     }
 
     @ViewBuilder private var remember: some View {

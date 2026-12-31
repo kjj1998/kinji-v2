@@ -68,3 +68,35 @@ struct CategoryPicker: View {
         .accessibilityAddTraits(name == selected ? .isSelected : [])
     }
 }
+
+/// Shows the category on a card, and opens the picker.
+struct CategoryButton: View {
+    let category: String?
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            ViewThatFits(in: .horizontal) {
+                HStack { Text("Category").foregroundStyle(.slate); Spacer(minLength: 12); picked }
+                VStack(alignment: .leading) { Text("Category").foregroundStyle(.slate); picked }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.kinji(17))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 46)
+            .background(.mist, in: .rect(cornerRadius: 12))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Category")
+        .accessibilityValue(category ?? "None")
+    }
+
+    private var picked: some View {
+        HStack(spacing: 8) {
+            Text(category ?? "Pick one").font(.kinji(17, .semibold))
+            Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.slate)
+        }
+    }
+}

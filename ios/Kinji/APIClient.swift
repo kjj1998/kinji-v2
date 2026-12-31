@@ -22,11 +22,16 @@ protocol KinjiAPI: Sendable {
     /// nil when it was deleted.
     func transaction(token: String, id: String) async throws -> Payment?
     /// Sending the same id again never adds a second payment.
-    func add(token: String, id: String, form: TransactionForm) async throws -> FormAnswer
+    /// SGD when `currency` is nil.
+    func add(token: String, id: String, form: TransactionForm, currency: String?) async throws -> FormAnswer
     func saveTransaction(
         token: String, id: String, version: String, form: TransactionForm, remember: Bool
     ) async throws -> FormAnswer
     func delete(token: String, id: String, version: String) async throws -> FormResult
+
+    /// `history` holds the turns of earlier answers, oldest first.
+    func ask(token: String, text: String, history: [JSONValue]) async throws -> ChatAnswer
+    func categories(token: String) async throws -> [Category]
 }
 
 struct APIClient: KinjiAPI {
@@ -112,10 +117,10 @@ struct APIClient: KinjiAPI {
         return try (read(data, response) as Latest).payment
     }
 
-    func add(token: String, id: String, form: TransactionForm) async throws -> FormAnswer {
-        struct Body: Encodable { let id: String, form: TransactionForm }
+    func add(token: String, id: String, form: TransactionForm, currency: String?) async throws -> FormAnswer {
+        struct Body: Encodable { let id: String, form: TransactionForm, currency: String? }
         let (data, response) = try await send(
-            "POST", transactionsPath, token: token, body: Body(id: id, form: form))
+            "POST", transactionsPath, token: token, body: Body(id: id, form: form, currency: currency))
         return try read(data, response)
     }
 
@@ -135,6 +140,20 @@ struct APIClient: KinjiAPI {
         return try (read(data, response) as FormAnswer).result
     }
 
+    func ask(token: String, text: String, history: [JSONValue]) async throws -> ChatAnswer {
+        struct Body: Encodable { let text: String, history: [JSONValue] }
+        // The assistant can take 45 seconds.
+        let (data, response) = try await send(
+            "POST", "api/v1/chat", token: token, body: Body(text: text, history: history), timeout: 60)
+        return try read(data, response)
+    }
+
+    func categories(token: String) async throws -> [Category] {
+        struct List: Decodable { let categories: [Category] }
+        let (data, response) = try await send("GET", "api/v1/categories", token: token)
+        return try (read(data, response) as List).categories
+    }
+
     private struct Answer: Decodable { let result: SaveResult }
 
     private func submit(
@@ -147,12 +166,13 @@ struct APIClient: KinjiAPI {
 
     private func send(
         _ method: String, _ path: String, query: [URLQueryItem] = [], token: String? = nil,
-        body: (any Encodable)? = nil
+        body: (any Encodable)? = nil, timeout: TimeInterval? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         var url = baseURL.appending(path: path)
         if !query.isEmpty { url.append(queryItems: query) }
         var request = URLRequest(url: url)
         request.httpMethod = method
+        if let timeout { request.timeoutInterval = timeout }
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }

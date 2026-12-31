@@ -189,6 +189,102 @@ struct FormAnswer: Decodable, Equatable, Sendable {
     var errors: [String: String]?
 }
 
+// Chat. The server writes every amount, date and title (lambdas/internal/chat).
+
+struct ChatAnswer: Decodable, Equatable, Sendable {
+    let text: String?
+    let cards: [ChatCard]
+    let payments: [ProposedPayment]
+    /// What a follow-up needs. nil when nothing should be remembered.
+    let turn: JSONValue?
+}
+
+struct ChatCard: Decodable, Equatable, Sendable {
+    /// One for each currency.
+    struct Total: Decodable, Equatable, Sendable {
+        let amount: String
+        let note: String
+    }
+    struct Section: Decodable, Equatable, Sendable {
+        let title: String?
+        let rows: [Row]
+    }
+    struct Row: Decodable, Equatable, Sendable {
+        /// Only when the row is a payment.
+        let id: String?
+        let name: String
+        let note: String?
+        let amount: String
+        /// "in" (money in), "up" or "down" (more or less spending), or nil
+        let tone: String?
+        /// The length of its bar, from 0 to 1.
+        let share: Double?
+    }
+
+    let title: String
+    let totals: [Total]
+    let sections: [Section]
+    let footer: String?
+}
+
+/// A payment read from a message. Nothing is saved until you tap Add.
+struct ProposedPayment: Decodable, Equatable, Sendable {
+    struct Similar: Decodable, Equatable, Sendable { let text: String }
+
+    let merchant: String
+    /// "42.50", as the form sends it.
+    let amount: String
+    let amountText: String
+    let currency: String
+    let direction: String
+    let occurredAt: Date
+    let dateText: String
+    let category: String?
+    let notes: String?
+    /// Payments you may have entered already.
+    let similar: [Similar]
+    /// The name on the card this one corrects.
+    let replaces: String?
+}
+
+/// JSON the app keeps and sends back without reading it.
+enum JSONValue: Codable, Equatable, Sendable {
+    case null, bool(Bool), int(Int), double(Double), string(String), array([JSONValue])
+    case object([String: JSONValue])
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Int.self) {
+            self = .int(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .double(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode([JSONValue].self) {
+            self = .array(value)
+        } else {
+            self = .object(try container.decode([String: JSONValue].self))
+        }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null: try container.encodeNil()
+        case .bool(let value): try container.encode(value)
+        case .int(let value): try container.encode(value)
+        case .double(let value): try container.encode(value)
+        case .string(let value): try container.encode(value)
+        case .array(let value): try container.encode(value)
+        case .object(let value): try container.encode(value)
+        }
+    }
+}
+
 /// A calendar month in Singapore.
 struct Month: Hashable, Comparable, Decodable, Sendable {
     // Counted from year 0, so moving is adding.

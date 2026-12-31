@@ -37,6 +37,8 @@ screens. It needs only Xcode.
 5. **Undo a match.**
 6. **Chat.**
 
+Built so far, 2026-12-31: 1, 2, 3 and 6 (chat moved ahead of settings).
+
 ## Alerts stay in Telegram
 
 Decided 2026-12-31. The bot already sends an alert as soon as a payment needs review, for free. So the bot isn't

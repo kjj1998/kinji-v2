@@ -274,7 +274,7 @@ private struct Panel<Content: View>: View {
 }
 
 /// Lines with a rule between them.
-private struct Rows<Item, Row: View>: View {
+struct Rows<Item, Row: View>: View {
     let items: [Item]
     @ViewBuilder let row: (Item) -> Row
 
@@ -292,7 +292,7 @@ private struct Rows<Item, Row: View>: View {
 }
 
 /// Side by side, or one above the other when the text is too large for that.
-private struct NameAndAmount: View {
+struct NameAndAmount: View {
     let name: String
     let amount: String
 
@@ -308,9 +308,9 @@ private struct NameAndAmount: View {
     private var value: some View { Text(amount).font(.kinji(16, .semibold)) }
 }
 
-private struct TextRow: View {
+struct TextRow: View {
     let title: String
-    let note: String
+    let note: String?
     var alert: String?
     let amount: String
     var color = Color.indigoInk
@@ -330,7 +330,7 @@ private struct TextRow: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.kinji(16))
-            Text(note).font(.kinji(14)).foregroundStyle(.slate)
+            if let note { Text(note).font(.kinji(14)).foregroundStyle(.slate) }
             if let alert { Text(alert).font(.kinji(14, .semibold)).foregroundStyle(.beni) }
         }
     }
@@ -415,7 +415,7 @@ private struct Column: View {
     }
 }
 
-private struct Bar: View {
+struct Bar: View {
     let fill: Color
     var isStriped = false
     var isSideways = false

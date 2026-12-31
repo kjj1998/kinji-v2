@@ -19,6 +19,16 @@ import Testing
         try await fills(DashboardView(model: model, onLogOut: {}, onReview: {}, onOpen: { _, _ in }))
     }
 
+    @Test(arguments: [[], ["hi"]]) func theChatFillsTheScreen(questions: [String]) async throws {
+        let api = FakeAPI([])
+        let model = ChatModel(session: Session(api: api, store: MemoryTokenStore("t")))
+        for question in questions {
+            model.text = question
+            await model.send()
+        }
+        try await fills(ChatView(model: model, onLogOut: {}, onOpen: { _ in }))
+    }
+
     @Test func theAppLoadsTheDashboardAndTheBadge() async throws {
         let api = FakeAPI([])
         try await fills(MainTabs(session: Session(api: api, store: MemoryTokenStore("t"))))

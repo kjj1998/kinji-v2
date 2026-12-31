@@ -6,17 +6,19 @@ struct MainTabs: View {
     @State private var dashboard: DashboardModel
     @State private var review: ReviewModel
     @State private var transactions: TransactionsModel
+    @State private var chat: ChatModel
     @State private var tab = TabName.dashboard
     @State private var form: TransactionFormModel?
     @Environment(\.scenePhase) private var phase
 
-    private enum TabName { case dashboard, review, transactions }
+    private enum TabName { case dashboard, review, transactions, chat }
 
     init(session: Session) {
         self.session = session
         _dashboard = State(initialValue: DashboardModel(session: session))
         _review = State(initialValue: ReviewModel(session: session))
         _transactions = State(initialValue: TransactionsModel(session: session))
+        _chat = State(initialValue: ChatModel(session: session))
     }
 
     var body: some View {
@@ -44,6 +46,13 @@ struct MainTabs: View {
                         session: session, editing: payment, categories: transactions.categories)
                 }
             }
+            Tab("Chat", systemImage: "bubble.left", value: .chat) {
+                ChatView(model: chat, onLogOut: logOut) { payment in
+                    // Opening it takes a moment. You may have left by then.
+                    guard tab == .chat else { return }
+                    form = TransactionFormModel(session: session, editing: payment, categories: chat.categories)
+                }
+            }
         }
         .tint(.indigoInk)
         .foregroundStyle(.indigoInk)
@@ -54,6 +63,7 @@ struct MainTabs: View {
         .onChange(of: tab) { reload(tab) }
         // Approved, then changed tab before the answer came.
         .onChange(of: review.savesEnded) { if tab != .review { reload(tab) } }
+        .onChange(of: chat.savesEnded) { reload(tab) }
         .onChange(of: phase) {
             if phase == .active, review.hasLoaded || review.notice != nil {
                 reload(.review)
@@ -68,6 +78,8 @@ struct MainTabs: View {
             case .dashboard: await dashboard.load()
             case .review: await review.load()
             case .transactions: await transactions.changed(addedIn: nil)
+            // The conversation stays as it was.
+            case .chat: break
             }
         }
     }
@@ -85,7 +97,11 @@ struct MainTabs: View {
         case .deleted: break
         case .gone:
             let text = "This payment was deleted."
-            if tab == .review { review.say(text) } else { transactions.say(text) }
+            switch tab {
+            case .review: review.say(text)
+            case .chat: chat.say(text)
+            case .dashboard, .transactions: transactions.say(text)
+            }
         case nil: if !model.mayHaveSaved { return }
         }
         Task {
