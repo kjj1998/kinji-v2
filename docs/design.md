@@ -694,7 +694,7 @@ Design in section 3 (Review bot).
 | 36 | iPhone app, part 1: log in and review | 29 | Design approved 2026-12-30 (`docs/superpowers/specs/2026-12-30-ios-app-design.md`). **Done 2026-12-30**, on the owner's iPhone. Native Swift app in `ios/`, using a JSON API on the web server. The later parts are in `docs/mobile-app-feasibility.md` |
 | 37 | iPhone app, part 2: transactions | 36 | **Done 2026-12-30**, on the owner's iPhone. Design approved 2026-12-30 (`docs/superpowers/specs/2026-12-30-ios-transactions-design.md`). List, search every month, add, edit and delete |
 | 38 | iPhone app, part 3: dashboard | 37 | **Done 2026-12-30**, on the owner's iPhone. Design approved 2026-12-30 (`docs/superpowers/specs/2026-12-30-ios-dashboard-design.md`). Spending summary, categories, week, trend and changes, from one new API route |
-| 39 | iPhone app, part 4: chat | 26, 33, 38 | **Built, waiting for the owner's check.** Design approved 2026-12-31 (`docs/superpowers/specs/2026-12-31-ios-chat-design.md`). The bot's assistant in the app, through a new read-only Lambda that the web server calls. The conversation is never stored |
+| 39 | iPhone app, part 4: chat | 26, 33, 38 | **Done 2026-12-31**, live, checked by the owner on their iPhone. Design approved 2026-12-31 (`docs/superpowers/specs/2026-12-31-ios-chat-design.md`). The bot's assistant in the app, through a new read-only Lambda that the web server calls. The conversation is never stored |
 
 ### Milestone 4: web app (Decided 2026-12-20)
 
