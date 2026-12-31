@@ -232,13 +232,14 @@ export async function addTransaction(
 	userId: string,
 	id: string,
 	values: TransactionValues,
+	currency = "SGD",
 ): Promise<"saved" | Conflict> {
 	const result = await sql`
 		INSERT INTO transactions
 			(id, user_id, occurred_at, merchant, amount_cents, currency, direction, category, status, notes)
 		VALUES
 			(${id}, ${userId}, ${values.occurredAt}::text::timestamptz, ${values.merchant},
-			 ${values.amountCents}, 'SGD', ${values.direction}, ${values.category}, 'confirmed',
+			 ${values.amountCents}, ${currency}, ${values.direction}, ${values.category}, 'confirmed',
 			 ${values.notes})
 		ON CONFLICT (id) DO UPDATE
 		SET occurred_at  = EXCLUDED.occurred_at,

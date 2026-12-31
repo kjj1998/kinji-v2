@@ -17,6 +17,8 @@ import { Route as AuthedReviewRouteImport } from './routes/_authed/review'
 import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
 import { Route as AuthedTransactionsRouteImport } from './routes/_authed/transactions'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiV1CategoriesRouteImport } from './routes/api/v1/categories'
+import { Route as ApiV1ChatRouteImport } from './routes/api/v1/chat'
 import { Route as ApiV1DashboardRouteImport } from './routes/api/v1/dashboard'
 import { Route as ApiV1ReviewIndexRouteImport } from './routes/api/v1/review/index'
 import { Route as ApiV1TransactionsIndexRouteImport } from './routes/api/v1/transactions/index'
@@ -64,6 +66,16 @@ const AuthedTransactionsRoute = AuthedTransactionsRouteImport.update({
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1CategoriesRoute = ApiV1CategoriesRouteImport.update({
+  id: '/api/v1/categories',
+  path: '/api/v1/categories',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1ChatRoute = ApiV1ChatRouteImport.update({
+  id: '/api/v1/chat',
+  path: '/api/v1/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiV1DashboardRoute = ApiV1DashboardRouteImport.update({
@@ -122,6 +134,8 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthedSettingsRoute
   '/transactions': typeof AuthedTransactionsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/categories': typeof ApiV1CategoriesRoute
+  '/api/v1/chat': typeof ApiV1ChatRoute
   '/api/v1/dashboard': typeof ApiV1DashboardRoute
   '/api/v1/transactions/search': typeof ApiV1TransactionsSearchRoute
   '/api/v1/review/': typeof ApiV1ReviewIndexRoute
@@ -140,6 +154,8 @@ export interface FileRoutesByTo {
   '/transactions': typeof AuthedTransactionsRoute
   '/': typeof AuthedIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/categories': typeof ApiV1CategoriesRoute
+  '/api/v1/chat': typeof ApiV1ChatRoute
   '/api/v1/dashboard': typeof ApiV1DashboardRoute
   '/api/v1/transactions/search': typeof ApiV1TransactionsSearchRoute
   '/api/v1/review': typeof ApiV1ReviewIndexRoute
@@ -160,6 +176,8 @@ export interface FileRoutesById {
   '/_authed/transactions': typeof AuthedTransactionsRoute
   '/_authed/': typeof AuthedIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/categories': typeof ApiV1CategoriesRoute
+  '/api/v1/chat': typeof ApiV1ChatRoute
   '/api/v1/dashboard': typeof ApiV1DashboardRoute
   '/api/v1/transactions/search': typeof ApiV1TransactionsSearchRoute
   '/api/v1/review/': typeof ApiV1ReviewIndexRoute
@@ -180,6 +198,8 @@ export interface FileRouteTypes {
     | '/settings'
     | '/transactions'
     | '/api/auth/$'
+    | '/api/v1/categories'
+    | '/api/v1/chat'
     | '/api/v1/dashboard'
     | '/api/v1/transactions/search'
     | '/api/v1/review/'
@@ -198,6 +218,8 @@ export interface FileRouteTypes {
     | '/transactions'
     | '/'
     | '/api/auth/$'
+    | '/api/v1/categories'
+    | '/api/v1/chat'
     | '/api/v1/dashboard'
     | '/api/v1/transactions/search'
     | '/api/v1/review'
@@ -217,6 +239,8 @@ export interface FileRouteTypes {
     | '/_authed/transactions'
     | '/_authed/'
     | '/api/auth/$'
+    | '/api/v1/categories'
+    | '/api/v1/chat'
     | '/api/v1/dashboard'
     | '/api/v1/transactions/search'
     | '/api/v1/review/'
@@ -233,6 +257,8 @@ export interface RootRouteChildren {
   HealthRoute: typeof HealthRoute
   LoginRoute: typeof LoginRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiV1CategoriesRoute: typeof ApiV1CategoriesRoute
+  ApiV1ChatRoute: typeof ApiV1ChatRoute
   ApiV1DashboardRoute: typeof ApiV1DashboardRoute
   ApiV1TransactionsSearchRoute: typeof ApiV1TransactionsSearchRoute
   ApiV1ReviewIndexRoute: typeof ApiV1ReviewIndexRoute
@@ -300,6 +326,20 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/$'
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/categories': {
+      id: '/api/v1/categories'
+      path: '/api/v1/categories'
+      fullPath: '/api/v1/categories'
+      preLoaderRoute: typeof ApiV1CategoriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/chat': {
+      id: '/api/v1/chat'
+      path: '/api/v1/chat'
+      fullPath: '/api/v1/chat'
+      preLoaderRoute: typeof ApiV1ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/dashboard': {
@@ -390,6 +430,8 @@ const rootRouteChildren: RootRouteChildren = {
   HealthRoute: HealthRoute,
   LoginRoute: LoginRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiV1CategoriesRoute: ApiV1CategoriesRoute,
+  ApiV1ChatRoute: ApiV1ChatRoute,
   ApiV1DashboardRoute: ApiV1DashboardRoute,
   ApiV1TransactionsSearchRoute: ApiV1TransactionsSearchRoute,
   ApiV1ReviewIndexRoute: ApiV1ReviewIndexRoute,

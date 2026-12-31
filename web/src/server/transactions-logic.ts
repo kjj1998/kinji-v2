@@ -47,6 +47,8 @@ export interface SaveInput extends TransactionKey {
 export interface CreateInput {
 	id: string;
 	form: TransactionForm;
+	// Only the chat sends one: the form is for SGD.
+	currency?: string;
 }
 
 type Invalid = { result: "invalid"; errors: FormErrors };
@@ -94,8 +96,13 @@ export function parseSave(raw: unknown): SaveInput {
 }
 
 export function parseCreate(raw: unknown): CreateInput {
-	const { id, form } = fields(raw);
-	return { id: parseId(id), form: form as TransactionForm };
+	const { id, form, currency } = fields(raw);
+	if (
+		currency !== undefined &&
+		!(typeof currency === "string" && /^[A-Z]{3}$/.test(currency))
+	)
+		throw new Error("Invalid request");
+	return { id: parseId(id), form: form as TransactionForm, currency };
 }
 
 // Search text from the iPhone app. One character would match nearly everything.
@@ -175,12 +182,12 @@ export async function saveFromForm(
 export async function createFromForm(
 	sql: postgres.Sql,
 	userId: string,
-	{ id, form }: CreateInput,
+	{ id, form, currency }: CreateInput,
 ): Promise<SaveResult> {
 	const checked = validateForm(form);
 	if (!checked.ok) return { result: "invalid", errors: checked.errors };
 	return orMissingCategory(async () => ({
-		result: await addTransaction(sql, userId, id, checked.values),
+		result: await addTransaction(sql, userId, id, checked.values, currency),
 	}));
 }
 

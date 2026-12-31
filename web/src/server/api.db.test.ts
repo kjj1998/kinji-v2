@@ -17,6 +17,7 @@ import {
 	type ApiTransaction,
 	apiAdd,
 	apiApprove,
+	apiCategories,
 	apiDashboard,
 	apiDelete,
 	apiReview,
@@ -417,6 +418,30 @@ test("add: the same form sent twice is one payment", async () => {
 	);
 	expect(await theirs.json()).toEqual({ result: "gone" });
 	expect((await one(token, id)).payment.amountCents).toBe(6000);
+});
+
+test("add: another currency, from the chat", async () => {
+	const token = await tokenFor("sam");
+	const id = crypto.randomUUID();
+	const body = { id, form: FORM, currency: "MYR" };
+	for (let i = 0; i < 2; i++) {
+		const added = await apiAdd(post("/", as(token), body), deps);
+		expect(await added.json()).toEqual({ result: "saved" });
+	}
+	expect((await one(token, id)).payment.currency).toBe("MYR");
+	const version = await versionOf(id);
+	await send(apiSaveTransaction, token, id, { version, form: FORM });
+	expect((await one(token, id)).payment.currency).toBe("MYR");
+});
+
+test("categories: the picker's list", async () => {
+	const response = await apiCategories(
+		new Request(`${BASE}/`, { headers: as(await tokenFor("sam")) }),
+		deps,
+	);
+	const { categories } = await response.json();
+	expect(categories).toContainEqual({ name: "Food", type: "expense" });
+	expect(categories).toContainEqual({ name: "Transfer", type: "transfer" });
 });
 
 test("edit: every result", async () => {

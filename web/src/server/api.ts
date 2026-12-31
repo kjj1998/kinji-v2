@@ -1,4 +1,4 @@
-// The JSON API for the iPhone app: the dashboard, the review inbox and transactions. It reads only the
+// The JSON API for the iPhone app: the dashboard, the review inbox, transactions and chat. It reads only the
 // Authorization header, never the cookie, so another website can't make a browser send a request
 // that counts.
 //
@@ -8,6 +8,7 @@ import type postgres from "postgres";
 import { canRemember } from "../lib/merchant";
 import { toApiDashboard } from "./api-dashboard";
 import { getAuth } from "./auth";
+import { askChat, parseChat } from "./chat";
 import { loadDashboard, parseDashboardSearch } from "./dashboard-logic";
 import { sql } from "./db/client";
 import type { Direction, TransactionStatus } from "./db/enums";
@@ -16,6 +17,7 @@ import {
 	type CategoryRow,
 	deleteTransaction,
 	getTransaction,
+	listCategories,
 	searchTransactions,
 	type TransactionRow,
 } from "./db/transactions";
@@ -61,6 +63,9 @@ export type ApiTransaction = Omit<ApiPayment, "confidence"> & {
 };
 
 const SEARCH_LIMIT = 100;
+
+// Five turns with long payments in them fit well within this.
+const MAX_CHAT_LENGTH = 256 * 1024;
 
 export interface ApiDeps {
 	getSession: (headers: Headers) => Promise<{ user: { id: string } } | null>;
@@ -260,6 +265,36 @@ export function apiAdd(request: Request, deps = live): Promise<Response> {
 		deps,
 		async () => parseCreate(await request.json()),
 		(userId, input) => createFromForm(deps.sql(), userId, input),
+	);
+}
+
+// For the category picker on a payment typed in the chat.
+export function apiCategories(
+	request: Request,
+	deps = live,
+): Promise<Response> {
+	return answer(
+		request,
+		deps,
+		() => null,
+		async () => ({ categories: await listCategories(deps.sql()) }),
+	);
+}
+
+export function apiChat(
+	request: Request,
+	deps = live,
+	ask: (...args: Parameters<typeof askChat>) => Promise<unknown> = askChat,
+): Promise<Response> {
+	return answer(
+		request,
+		deps,
+		async () => {
+			const body = await request.text();
+			if (body.length > MAX_CHAT_LENGTH) throw new Error("Invalid request");
+			return parseChat(JSON.parse(body));
+		},
+		(userId, input) => ask(userId, input),
 	);
 }
 

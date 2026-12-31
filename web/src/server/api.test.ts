@@ -3,6 +3,8 @@ import {
 	type ApiDeps,
 	apiAdd,
 	apiApprove,
+	apiCategories,
+	apiChat,
 	apiDashboard,
 	apiDelete,
 	apiReview,
@@ -12,6 +14,7 @@ import {
 	apiTransaction,
 	apiTransactions,
 } from "./api";
+import type { askChat } from "./chat";
 
 const ID = "0190a000-0000-7000-8000-000000000001";
 const VERSION = "2026-12-23 10:00:00.123456+00";
@@ -27,9 +30,11 @@ afterEach(() => {
 const getSession = vi.fn<ApiDeps["getSession"]>();
 const sql = vi.fn<ApiDeps["sql"]>();
 const deps = { getSession, sql };
+const ask = vi.fn<typeof askChat>();
 beforeEach(() => {
 	getSession.mockReset().mockResolvedValue({ user: { id: "u1" } });
 	sql.mockReset();
+	ask.mockReset();
 });
 
 function request(headers: Record<string, string>, body?: string): Request {
@@ -59,6 +64,8 @@ const calls: [string, (r: Request) => Promise<Response>][] = [
 	["add", (r) => apiAdd(r, deps)],
 	["save transaction", (r) => apiSaveTransaction(r, ID, deps)],
 	["delete", (r) => apiDelete(r, ID, deps)],
+	["categories", (r) => apiCategories(r, deps)],
+	["chat", (r) => apiChat(r, deps, ask)],
 ];
 
 test.each(calls)("%s: only a bearer token counts", async (_name, call) => {
@@ -186,6 +193,52 @@ test.each([
 		"bad_request",
 	);
 	expect(sql).not.toHaveBeenCalled();
+});
+
+const chat = (body: unknown) =>
+	apiChat(request(bearer, JSON.stringify(body)), deps, ask);
+
+test("chat: the user comes from the token", async () => {
+	ask.mockResolvedValue({ text: "Hello." });
+	const response = await chat({ text: " hi ", user_id: "u2", userId: "u2" });
+	expect(await response.json()).toEqual({ text: "Hello." });
+	expect(response.headers.get("cache-control")).toBe("no-store");
+	expect(ask.mock.calls).toEqual([["u1", { text: "hi", history: [] }]]);
+	expect(sql).not.toHaveBeenCalled();
+});
+
+test("chat: bad requests never reach the Lambda", async () => {
+	for (const body of [{}, { text: "" }, { text: "hi", history: {} }])
+		await expectError(await chat(body), 400, "bad_request");
+	await expectError(
+		await chat({ text: "hi", history: ["x".repeat(600_000)] }),
+		400,
+		"bad_request",
+	);
+	expect(ask).not.toHaveBeenCalled();
+});
+
+test("chat: a failure logs only its code", async () => {
+	ask.mockRejectedValue(
+		Object.assign(new Error("private words"), { code: "CHAT_503" }),
+	);
+	await expectError(await chat({ text: "hi" }), 503, "unavailable");
+	expect(log.mock.calls).toEqual([["api: request failed (CHAT_503)"]]);
+});
+
+test.each([
+	"",
+	"sgd",
+	"RINGGIT",
+	12,
+	null,
+])("add: currency %j", async (currency) => {
+	const body = JSON.stringify({ id: ID, form: {}, currency });
+	await expectError(
+		await apiAdd(request(bearer, body), deps),
+		400,
+		"bad_request",
+	);
 });
 
 // The form is refused before anything is written.

@@ -178,7 +178,7 @@ npm --prefix web run dev         # http://localhost:3000, reads web/.env
 ```
 
 `web/.env` (gitignored) holds `DATABASE_URL`, `BETTER_AUTH_SECRET` (`openssl rand -base64 32`) and
-`BETTER_AUTH_URL`, and optionally `TELEGRAM_BOT_USERNAME`. Point it at a **Neon branch**, never the main branch. The web app adds no
+`BETTER_AUTH_URL`, and optionally `TELEGRAM_BOT_USERNAME`, `CHAT_URL` and `CHAT_SECRET`. Point it at a **Neon branch**, never the main branch. The web app adds no
 migrations of its own; schema changes still go through `/db/migrations`.
 
 Deploy: push to `main` touching `web/**` or `deploy/**` runs `web.yml` (test, image to
@@ -187,7 +187,8 @@ On the droplet the stack lives in `~/kinji-v2/deploy` (`compose.yaml`: `web` + `
 secrets are in `~/kinji-v2/deploy/.env`, mode 600, owned by the user that runs `docker compose`
 (the deploy SSH user; compose reads the file as that user), never in git, the image or CI:
 `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SITE_ADDRESS`, `ACME_EMAIL`, and
-`TELEGRAM_BOT_USERNAME` (not a secret; without it, Settings can't link Telegram).
+`TELEGRAM_BOT_USERNAME` (not a secret; without it, Settings can't link Telegram), and `CHAT_URL` and
+`CHAT_SECRET` (the chat Lambda's address and shared secret; without them only the app's chat fails).
 
 Set or change the login password (sign-up is disabled; prompts with no echo):
 
