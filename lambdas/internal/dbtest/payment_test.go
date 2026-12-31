@@ -289,6 +289,37 @@ func TestProposeReplaces(t *testing.T) {
 	}
 }
 
+// One answer can correct two payments with one name: "make the coffees 6 and 7".
+func TestProposeReplacesTwoWithOneName(t *testing.T) {
+	e := newEnv(t)
+	older, newer := e.propose(lunch(nil)), e.propose(lunch(nil))
+	now := draftNow.Add(time.Minute + 123*time.Nanosecond) // finer than Postgres stores
+
+	var fresh []uuid.UUID
+	for i, want := range []review.Draft{newer, older} {
+		p := lunch(func(p *review.Payment) { p.AmountCents = int64(600 + 100*i) })
+		d, replaced, err := e.service().ProposePayment(t.Context(), e.me, 42, p, ptr("Lunch"), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if replaced == nil || replaced.ID != want.ID {
+			t.Errorf("correction %d replaced %+v, want card %s", i+1, replaced, want.ID)
+		}
+		fresh = append(fresh, d.ID)
+	}
+	for _, id := range fresh {
+		if s := e.state(id); s != review.DraftOpen {
+			t.Errorf("a corrected card is %s, want open", s)
+		}
+	}
+
+	// The next message can correct them.
+	_, replaced, err := e.service().ProposePayment(t.Context(), e.me, 42, lunch(nil), ptr("Lunch"), now.Add(time.Second))
+	if err != nil || replaced == nil || replaced.ID != fresh[1] {
+		t.Errorf("next message: replaced %+v, err %v; want the last card", replaced, err)
+	}
+}
+
 func TestProposeUsesRememberedCategory(t *testing.T) {
 	e := newEnv(t)
 	alias := func(user uuid.UUID, raw, merchant, category, origin string) {

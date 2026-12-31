@@ -19,7 +19,8 @@ FROM payment_drafts
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id)
 FOR UPDATE;
 
--- DraftToReplace is the latest card with this merchant that is still open or was added.
+-- DraftToReplace is the latest card with this merchant that is still open or was added. Cards made at
+-- before don't count: they are from the same answer, which can correct two payments with one name.
 -- name: DraftToReplace :one
 SELECT id, user_id, chat_id, message_id, occurred_at, merchant, amount_cents, currency, direction, category,
     notes, matches, state, created_at
@@ -27,6 +28,7 @@ FROM payment_drafts
 WHERE user_id = sqlc.arg(user_id)
     AND upper(merchant) = upper(sqlc.arg(merchant)::text)
     AND created_at >= sqlc.arg(since)
+    AND created_at < sqlc.arg(before)
     AND state IN ('open', 'added')
 ORDER BY created_at DESC, id DESC
 LIMIT 1

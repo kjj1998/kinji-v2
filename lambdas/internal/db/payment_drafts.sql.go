@@ -97,6 +97,7 @@ FROM payment_drafts
 WHERE user_id = $1
     AND upper(merchant) = upper($2::text)
     AND created_at >= $3
+    AND created_at < $4
     AND state IN ('open', 'added')
 ORDER BY created_at DESC, id DESC
 LIMIT 1
@@ -107,11 +108,18 @@ type DraftToReplaceParams struct {
 	UserID   uuid.UUID
 	Merchant string
 	Since    time.Time
+	Before   time.Time
 }
 
-// DraftToReplace is the latest card with this merchant that is still open or was added.
+// DraftToReplace is the latest card with this merchant that is still open or was added. Cards made at
+// before don't count: they are from the same answer, which can correct two payments with one name.
 func (q *Queries) DraftToReplace(ctx context.Context, arg DraftToReplaceParams) (PaymentDraft, error) {
-	row := q.db.QueryRow(ctx, draftToReplace, arg.UserID, arg.Merchant, arg.Since)
+	row := q.db.QueryRow(ctx, draftToReplace,
+		arg.UserID,
+		arg.Merchant,
+		arg.Since,
+		arg.Before,
+	)
 	var i PaymentDraft
 	err := row.Scan(
 		&i.ID,

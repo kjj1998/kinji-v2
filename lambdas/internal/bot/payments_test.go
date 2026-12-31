@@ -345,6 +345,17 @@ func TestPaymentReplaces(t *testing.T) {
 	}
 }
 
+// The time is how ProposePayment tells an answer's own cards from the earlier ones.
+func TestPaymentsOfOneAnswerShareATime(t *testing.T) {
+	e := typed(t, dinner(nil), dinner(nil))
+	now := testNow
+	e.h.Now = func() time.Time { now = now.Add(time.Second); return now }
+	e.handleOK(t, textUpdate("make the dinners 6 and 7"))
+	if n := e.drafts.nows; len(n) != 2 || !n[0].Equal(n[1]) {
+		t.Errorf("times = %v, want the same one twice", n)
+	}
+}
+
 func TestPaymentCategoryGone(t *testing.T) {
 	e := typed(t, dinner(nil))
 	e.drafts.gone = "Food"

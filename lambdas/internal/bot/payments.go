@@ -41,11 +41,12 @@ const maxNoteRunes = 300 // of a note on a card
 // card, also when it fails halfway.
 func (h *Handler) proposePayments(ctx context.Context, userID uuid.UUID, chatID int64, payments []assistant.Proposal) (shown []bool, err error) {
 	shown = make([]bool, len(payments))
+	now := h.Now() // one time for all, so a correction can't replace a card from this answer
 	for i, p := range payments {
-		draft, replaced, err := h.Service.ProposePayment(ctx, userID, chatID, p.Payment, p.Replaces, h.Now())
+		draft, replaced, err := h.Service.ProposePayment(ctx, userID, chatID, p.Payment, p.Replaces, now)
 		if errors.Is(err, review.ErrUnknownCategory) { // deleted while the model was thinking
 			p.Payment.Category = nil
-			draft, replaced, err = h.Service.ProposePayment(ctx, userID, chatID, p.Payment, p.Replaces, h.Now())
+			draft, replaced, err = h.Service.ProposePayment(ctx, userID, chatID, p.Payment, p.Replaces, now)
 		}
 		if errors.Is(err, review.ErrAlreadyAdded) {
 			if err := h.send(ctx, chatID, alreadySavedText, nil); err != nil {

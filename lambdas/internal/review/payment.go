@@ -66,7 +66,8 @@ type Draft struct {
 
 // ProposePayment stores a payment as an open draft. A category the user chose for this merchant
 // wins over p's. With replaces, the latest card with that merchant is closed and returned too;
-// ErrAlreadyAdded means it was saved already, and nothing is stored.
+// ErrAlreadyAdded means it was saved already, and nothing is stored. Payments from one answer must
+// share now, so a correction never replaces a card from its own answer.
 func (s *Service) ProposePayment(ctx context.Context, userID uuid.UUID, chatID int64, p Payment, replaces *string, now time.Time) (draft Draft, replaced *Draft, err error) {
 	if p.Category, err = s.categoryFor(ctx, userID, p); err != nil {
 		return Draft{}, nil, err
@@ -152,7 +153,7 @@ func (s *Service) categoryFor(ctx context.Context, userID uuid.UUID, p Payment) 
 // replaceDraft closes the card a correction is for. nil means there is none.
 func replaceDraft(ctx context.Context, q TxQueries, userID uuid.UUID, merchantName string, now time.Time) (*Draft, error) {
 	row, err := q.DraftToReplace(ctx, db.DraftToReplaceParams{
-		UserID: userID, Merchant: merchantName, Since: now.Add(-correctionWindow),
+		UserID: userID, Merchant: merchantName, Since: now.Add(-correctionWindow), Before: now,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
