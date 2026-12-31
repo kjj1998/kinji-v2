@@ -27,6 +27,9 @@ why, what was rejected, and what is still open. Update it when a decision change
     Also consumes the review-alerts queue: enrich sends one alert per `needs_review` transaction,
     and the bot sends its card. When a bank message matches a payment the user typed, enrich attaches
     it instead of writing a second one, and the alert says so (undo: "Not the same").
+  - `chat`: Function URL that the web server calls for the iPhone app's chat, with a shared secret. Runs the
+    same `internal/assistant` as the bot and returns cards as text (`internal/chat`). Its database role can
+    only read. Nothing of the conversation is stored: the app keeps it and sends back the recent turns.
 - **Queues:** SQS standard queues, each with a dead-letter queue: `enrich` (capture events) and
   `review-alerts` (enrich to the bot).
 - **Database:** Postgres on Neon (free plan, `ap-southeast-1`). Use the pooled connection string.
@@ -45,6 +48,7 @@ why, what was rejected, and what is still open. Update it when a decision change
   cmd/enrich    SQS consumer
   cmd/sweeper   re-queues stuck events
   cmd/bot       Telegram review bot webhook
+  cmd/chat      answers the iPhone app's questions
   cmd/eval-bot  scores the bot's assistant on fixed questions, by hand (paid LLM calls)
   cmd/mint-token  CLI that creates a user and prints an ingest token (first user and fallback; Settings does it otherwise)
   internal/     sqlc-generated DB code, event types, LLM client, shared logic
@@ -75,7 +79,7 @@ terraform -chdir=infra/bootstrap apply
 Needs `infra/bootstrap/terraform.tfvars` (gitignored) with `alert_email`. Backend blocks only
 take literals, so the bucket name is hardcoded in `versions.tf`.
 
-**`/infra/main`** (app infrastructure: SSM parameters, the ingest, enrich, sweeper and bot Lambdas, the sweeper's schedule, the enrich and review-alerts SQS queues and DLQs; state key
+**`/infra/main`** (app infrastructure: SSM parameters, the ingest, enrich, sweeper, bot and chat Lambdas, the sweeper's schedule, the enrich and review-alerts SQS queues and DLQs; state key
 `main/terraform.tfstate`):
 
 ```sh
@@ -113,10 +117,11 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o b
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/enrich/bootstrap ./cmd/enrich
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/sweeper/bootstrap ./cmd/sweeper
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/bot/bootstrap ./cmd/bot
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -o build/chat/bootstrap ./cmd/chat
 ```
 
 ```sh
-bash scripts/with-db.sh go test ./internal/dbtest/   # the bot's SQL on a throwaway Postgres (Docker + goose)
+bash scripts/with-db.sh go test ./internal/dbtest/   # the bot's and chat's SQL on a throwaway Postgres (Docker + goose)
 ```
 
 The bot eval asks the assistant 51 fixed questions and payments, 3 times each, with the real model and invented

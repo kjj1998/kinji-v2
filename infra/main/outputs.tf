@@ -17,3 +17,8 @@ output "bot_url" {
   description = "The public URL of the bot lambda (Telegram's webhook target)."
   value       = aws_lambda_function_url.bot.function_url
 }
+
+output "chat_url" {
+  description = "The public URL of the chat lambda (CHAT_URL in the droplet's .env)."
+  value       = aws_lambda_function_url.chat.function_url
+}

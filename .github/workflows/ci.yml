@@ -49,7 +49,7 @@ jobs:
         working-directory: lambdas
         run: go test ./...
 
-      # The bot's SQL on a throwaway Postgres (Docker), with only review_bot's permissions.
+      # The bot's and chat's SQL on a throwaway Postgres (Docker), with only their own permissions.
       - name: go test (database)
         working-directory: lambdas
         run: bash scripts/with-db.sh go test ./internal/dbtest/
@@ -108,7 +108,7 @@ jobs:
           GOARCH: arm64
           CGO_ENABLED: "0"
         run: |
-          for name in ingest enrich sweeper bot; do
+          for name in ingest enrich sweeper bot chat; do
             go build -trimpath -tags lambda.norpc -o "build/$name/bootstrap" "./cmd/$name"
           done
 

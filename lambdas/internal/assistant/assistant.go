@@ -330,6 +330,10 @@ func asked(text string) llm.Message {
 	return llm.Message{Role: llm.RoleUser, Text: "<question>\n" + text + "\n</question>"}
 }
 
+// CanReplay reports whether s names a tool that a Turn can hold. For callers whose turns come from
+// outside, such as an app.
+func CanReplay(s Search) bool { return loggable(s.Tool) != "unknown" }
+
 // loggable is a tool's name if it is one of ours.
 func loggable(name string) string {
 	switch name {

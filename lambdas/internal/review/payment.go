@@ -111,6 +111,20 @@ func (s *Service) ProposePayment(ctx context.Context, userID uuid.UUID, chatID i
 	return draft, replaced, nil
 }
 
+// CheckPayment is what a card for p should show, without saving anything: p with the category the user
+// chose for this merchant before, the closest 3 transactions it may duplicate, and how many there are.
+func (s *Service) CheckPayment(ctx context.Context, userID uuid.UUID, p Payment) (Payment, []db.SimilarTransactionsRow, int64, error) {
+	var err error
+	if p.Category, err = s.categoryFor(ctx, userID, p); err != nil {
+		return Payment{}, nil, 0, err
+	}
+	matches, count, err := similar(ctx, s.Store, userID, uuid.Nil, p)
+	if err != nil {
+		return Payment{}, nil, 0, err
+	}
+	return p, matches, count, nil
+}
+
 // categoryFor is the category the user chose for this merchant before, if it fits the direction,
 // or else the payment's own.
 func (s *Service) categoryFor(ctx context.Context, userID uuid.UUID, p Payment) (*string, error) {
