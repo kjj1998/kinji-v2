@@ -1,20 +1,20 @@
 -- name: CreateDraft :exec
 INSERT INTO payment_drafts (id, user_id, chat_id, occurred_at, merchant, amount_cents, currency, direction,
-    category, notes, matches, created_at)
+    category, notes, matches, created_at, llm_category)
 VALUES (sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(chat_id), sqlc.arg(occurred_at), sqlc.arg(merchant),
     sqlc.arg(amount_cents), sqlc.arg(currency), sqlc.arg(direction), sqlc.narg(category), sqlc.narg(notes),
-    sqlc.arg(matches), sqlc.arg(created_at));
+    sqlc.arg(matches), sqlc.arg(created_at), sqlc.narg(llm_category));
 
 -- name: GetDraft :one
 SELECT id, user_id, chat_id, message_id, occurred_at, merchant, amount_cents, currency, direction, category,
-    notes, matches, state, created_at
+    notes, matches, state, created_at, llm_category
 FROM payment_drafts
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
 -- LockDraft makes a second tap on the same card wait until the first is done.
 -- name: LockDraft :one
 SELECT id, user_id, chat_id, message_id, occurred_at, merchant, amount_cents, currency, direction, category,
-    notes, matches, state, created_at
+    notes, matches, state, created_at, llm_category
 FROM payment_drafts
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id)
 FOR UPDATE;
@@ -23,7 +23,7 @@ FOR UPDATE;
 -- before don't count: they are from the same answer, which can correct two payments with one name.
 -- name: DraftToReplace :one
 SELECT id, user_id, chat_id, message_id, occurred_at, merchant, amount_cents, currency, direction, category,
-    notes, matches, state, created_at
+    notes, matches, state, created_at, llm_category
 FROM payment_drafts
 WHERE user_id = sqlc.arg(user_id)
     AND upper(merchant) = upper(sqlc.arg(merchant)::text)

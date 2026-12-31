@@ -62,13 +62,16 @@ type Draft struct {
 	Matches   []db.SimilarTransactionsRow // at most 3, closest first; only for an open draft
 	// MatchCount is how many there are in all. The card's Add button carries it back.
 	MatchCount int64
+	suggested  *string // the assistant's category
 }
 
 // ProposePayment stores a payment as an open draft. A category the user chose for this merchant
 // wins over p's. With replaces, the latest card with that merchant is closed and returned too;
 // ErrAlreadyAdded means it was saved already, and nothing is stored. Payments from one answer must
-// share now, so a correction never replaces a card from its own answer.
+// share now, so a correction never replaces a card from its own answer. A correction that repeats
+// the assistant's category keeps the one on the old card, which the user may have picked.
 func (s *Service) ProposePayment(ctx context.Context, userID uuid.UUID, chatID int64, p Payment, replaces *string, now time.Time) (draft Draft, replaced *Draft, err error) {
+	suggested := p.Category // by the assistant
 	if p.Category, err = s.categoryFor(ctx, userID, p); err != nil {
 		return Draft{}, nil, err
 	}
@@ -85,6 +88,10 @@ func (s *Service) ProposePayment(ctx context.Context, userID uuid.UUID, chatID i
 			if replaced, err = replaceDraft(ctx, q, userID, *replaces, now); err != nil {
 				return err
 			}
+			if replaced != nil && replaced.Payment.Category != nil && replaced.Payment.Direction == p.Direction &&
+				toText(replaced.suggested) == toText(suggested) {
+				p.Category = replaced.Payment.Category
+			}
 		}
 
 		matches, count, err := similar(ctx, q, userID, id, p)
@@ -95,7 +102,7 @@ func (s *Service) ProposePayment(ctx context.Context, userID uuid.UUID, chatID i
 			ID: id, UserID: userID, ChatID: chatID,
 			OccurredAt: p.OccurredAt, Merchant: p.Merchant, AmountCents: p.AmountCents, Currency: p.Currency,
 			Direction: p.Direction, Category: toText(p.Category), Notes: toText(p.Notes),
-			Matches: count, CreatedAt: now,
+			Matches: count, CreatedAt: now, LlmCategory: toText(suggested),
 		})
 		if isForeignKeyViolation(err) {
 			return ErrUnknownCategory
@@ -341,7 +348,7 @@ func isForeignKeyViolation(err error) bool {
 }
 
 func toDraft(row db.PaymentDraft) Draft {
-	draft := Draft{ID: row.ID, State: row.State, Payment: Payment{
+	draft := Draft{ID: row.ID, State: row.State, suggested: fromText(row.LlmCategory), Payment: Payment{
 		OccurredAt: row.OccurredAt, Merchant: row.Merchant, AmountCents: row.AmountCents,
 		Currency: row.Currency, Direction: row.Direction,
 		Category: fromText(row.Category), Notes: fromText(row.Notes),

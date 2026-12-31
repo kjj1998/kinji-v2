@@ -320,6 +320,64 @@ func TestProposeReplacesTwoWithOneName(t *testing.T) {
 	}
 }
 
+// The assistant repeats its own category in a correction: it doesn't know what the user picked.
+func TestProposeReplacesKeepsPickedCategory(t *testing.T) {
+	food, shopping := ptr("Food"), ptr("Shopping")
+	for name, tt := range map[string]struct {
+		remembered string  // for the merchant, by an earlier choice
+		first      *string // the assistant's
+		pick       string
+		second     *string // the assistant's, in the correction
+		direction  string
+		before     bool // the first card is from before llm_category
+		want       string
+	}{
+		"picked":                        {first: food, pick: "Entertainment", second: food, want: "Entertainment"},
+		"picked, had none":              {pick: "Entertainment", want: "Entertainment"},
+		"picked over a remembered one":  {remembered: "Shopping", first: food, pick: "Entertainment", second: food, want: "Entertainment"},
+		"not picked":                    {first: food, second: food, want: "Food"},
+		"the correction changes it":     {first: food, pick: "Entertainment", second: shopping, want: "Shopping"},
+		"money in instead":              {first: food, pick: "Entertainment", second: food, direction: "inflow", want: "Food"},
+		"a card from before the column": {first: food, pick: "Entertainment", second: food, before: true, want: "Food"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			if tt.remembered != "" {
+				e.exec(`INSERT INTO merchant_aliases (user_id, raw_name, merchant, category, origin)
+					VALUES ($1, 'LUNCH', 'Lunch', $2, 'user')`, e.me, tt.remembered)
+			}
+			card := e.propose(lunch(func(p *review.Payment) { p.Category = tt.first }))
+			if tt.pick != "" {
+				if err := e.service().SetDraftCategory(t.Context(), e.me, card.ID, tt.pick); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.before {
+				e.exec(`UPDATE payment_drafts SET llm_category = NULL WHERE id = $1`, card.ID)
+			}
+
+			// Twice: a correction of the correction keeps it too.
+			for i := range 2 {
+				d, replaced, err := e.service().ProposePayment(t.Context(), e.me, 42, lunch(func(p *review.Payment) {
+					p.AmountCents, p.Category = 900, tt.second
+					if tt.direction != "" {
+						p.Direction = tt.direction
+					}
+				}), ptr("Lunch"), draftNow.Add(time.Duration(i+1)*time.Minute))
+				if err != nil || replaced == nil {
+					t.Fatalf("replaced %v, err %v", replaced, err)
+				}
+				if d.Payment.Category == nil || *d.Payment.Category != tt.want {
+					t.Errorf("correction %d: the card shows %v, want %s", i+1, d.Payment.Category, tt.want)
+				}
+				if n := e.count(`SELECT count(*) FROM payment_drafts WHERE id = $1 AND category = $2`, d.ID, tt.want); n != 1 {
+					t.Errorf("correction %d: the draft isn't stored as %s", i+1, tt.want)
+				}
+			}
+		})
+	}
+}
+
 func TestProposeUsesRememberedCategory(t *testing.T) {
 	e := newEnv(t)
 	alias := func(user uuid.UUID, raw, merchant, category, origin string) {

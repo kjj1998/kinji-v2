@@ -92,6 +92,7 @@ type PaymentDraft struct {
 	Matches     int64
 	State       string
 	CreatedAt   time.Time
+	LlmCategory pgtype.Text
 }
 
 type PaymentMatch struct {

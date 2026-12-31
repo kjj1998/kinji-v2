@@ -105,7 +105,8 @@ figures are sent separately, and the figures don't include the unsaved payment. 
   isn't in the message. *(My call: asking is better than a wrong amount.)*
 - **Categories:** a merchant you've taught the bot to remember (by its bank name or its clean name) uses its category, ahead of the
   model's. With no category, the card offers only [Pick a category] and [Cancel], because a payment
-  without one counts in no total.
+  without one counts in no total. A correction ("make it 9") keeps the category you picked on the old
+  card, unless the correction changes the category too.
 - **Money in** follows the project's rule: a friend's repayment or a refund goes in the original
   category, so it reduces that spending. Salary is Income, cashback is Credit.
 - **Time:** a payment made today gets the time of the message, an earlier one gets 12:00 Singapore
@@ -146,6 +147,7 @@ New table `payment_drafts`, migration `00014`:
 | `chat_id`, `message_id` | the card, so it can be marked "Replaced" |
 | `occurred_at`, `merchant`, `amount_cents`, `currency`, `direction`, `category`, `notes` | as in `transactions` |
 | `matches` | how many likely duplicates the card first showed (a record; Add compares the button's count) |
+| `llm_category` | the model's category, so a correction can tell your pick from its suggestion (added in `00017`) |
 | `state` | open, added, cancelled or replaced |
 | `created_at` | timestamptz |
 

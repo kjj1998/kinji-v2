@@ -36,10 +36,10 @@ func (q *Queries) CloseDraft(ctx context.Context, arg CloseDraftParams) (int64, 
 
 const createDraft = `-- name: CreateDraft :exec
 INSERT INTO payment_drafts (id, user_id, chat_id, occurred_at, merchant, amount_cents, currency, direction,
-    category, notes, matches, created_at)
+    category, notes, matches, created_at, llm_category)
 VALUES ($1, $2, $3, $4, $5,
     $6, $7, $8, $9, $10,
-    $11, $12)
+    $11, $12, $13)
 `
 
 type CreateDraftParams struct {
@@ -55,6 +55,7 @@ type CreateDraftParams struct {
 	Notes       pgtype.Text
 	Matches     int64
 	CreatedAt   time.Time
+	LlmCategory pgtype.Text
 }
 
 func (q *Queries) CreateDraft(ctx context.Context, arg CreateDraftParams) error {
@@ -71,6 +72,7 @@ func (q *Queries) CreateDraft(ctx context.Context, arg CreateDraftParams) error 
 		arg.Notes,
 		arg.Matches,
 		arg.CreatedAt,
+		arg.LlmCategory,
 	)
 	return err
 }
@@ -92,7 +94,7 @@ func (q *Queries) DeleteOldDrafts(ctx context.Context, arg DeleteOldDraftsParams
 
 const draftToReplace = `-- name: DraftToReplace :one
 SELECT id, user_id, chat_id, message_id, occurred_at, merchant, amount_cents, currency, direction, category,
-    notes, matches, state, created_at
+    notes, matches, state, created_at, llm_category
 FROM payment_drafts
 WHERE user_id = $1
     AND upper(merchant) = upper($2::text)
@@ -136,13 +138,14 @@ func (q *Queries) DraftToReplace(ctx context.Context, arg DraftToReplaceParams) 
 		&i.Matches,
 		&i.State,
 		&i.CreatedAt,
+		&i.LlmCategory,
 	)
 	return i, err
 }
 
 const getDraft = `-- name: GetDraft :one
 SELECT id, user_id, chat_id, message_id, occurred_at, merchant, amount_cents, currency, direction, category,
-    notes, matches, state, created_at
+    notes, matches, state, created_at, llm_category
 FROM payment_drafts
 WHERE id = $1 AND user_id = $2
 `
@@ -170,6 +173,7 @@ func (q *Queries) GetDraft(ctx context.Context, arg GetDraftParams) (PaymentDraf
 		&i.Matches,
 		&i.State,
 		&i.CreatedAt,
+		&i.LlmCategory,
 	)
 	return i, err
 }
@@ -209,7 +213,7 @@ func (q *Queries) InsertTypedPayment(ctx context.Context, arg InsertTypedPayment
 
 const lockDraft = `-- name: LockDraft :one
 SELECT id, user_id, chat_id, message_id, occurred_at, merchant, amount_cents, currency, direction, category,
-    notes, matches, state, created_at
+    notes, matches, state, created_at, llm_category
 FROM payment_drafts
 WHERE id = $1 AND user_id = $2
 FOR UPDATE
@@ -239,6 +243,7 @@ func (q *Queries) LockDraft(ctx context.Context, arg LockDraftParams) (PaymentDr
 		&i.Matches,
 		&i.State,
 		&i.CreatedAt,
+		&i.LlmCategory,
 	)
 	return i, err
 }
