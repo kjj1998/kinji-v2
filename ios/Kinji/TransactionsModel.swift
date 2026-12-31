@@ -41,12 +41,18 @@ import Observation
 
     private let session: Session
     private let pause: Duration
+    private let now: () -> Date
     private var months: [Month] = []
+    // Showing the current month, so it moves on when a new one starts.
+    private var isCurrent = true
     // Only the newest request of each kind may change the screen.
     private var lastLoad = 0
     private var lastSearch = 0
 
-    init(session: Session, pause: Duration = .milliseconds(300)) {
+    init(
+        session: Session, pause: Duration = .milliseconds(300), now: @escaping () -> Date = { .now }
+    ) {
+        self.now = now
         self.session = session
         self.pause = pause
     }
@@ -63,9 +69,10 @@ import Observation
         isLoading = true
         do {
             let page = try await session.api.transactions(
-                token: token, month: month?.text, category: category)
+                token: token, month: isCurrent ? nil : month?.text, category: category)
             guard number == lastLoad else { return }
             month = page.month
+            isCurrent = isNow(page.month)
             months = page.months
             categories = page.categories
             sections = Self.group(page.payments) { paymentDay($0.occurredAt) }
@@ -74,14 +81,19 @@ import Observation
         } catch {
             guard number == lastLoad else { return }
             listFailed = !signedOut(error, token)
+            isCurrent = isCurrent || month.map(isNow) ?? true
         }
         isLoading = false
     }
+
+    /// Whether it is this month in Singapore.
+    private func isNow(_ month: Month) -> Bool { formTime(now()).hasPrefix(month.text) }
 
     func canShow(_ month: Month) -> Bool { month.isReachable(from: self.month, in: months) }
 
     func show(_ month: Month) async {
         guard canShow(month) else { return }
+        isCurrent = false
         await show(month, category)
     }
 
@@ -98,6 +110,7 @@ import Observation
         endSearch()
         // An answer on its way is for the old month.
         lastLoad += 1
+        isCurrent = false
         choose(month, category)
     }
 
@@ -114,6 +127,7 @@ import Observation
     /// Something was saved or deleted. `addedIn` is a new payment's month: go there, and show every
     /// category, so it can be seen.
     func changed(addedIn: Month?) async {
+        if addedIn != nil { isCurrent = false }
         async let list: Void = addedIn == nil ? load() : show(addedIn, nil)
         async let results: Void = searchNow()
         _ = await (list, results)

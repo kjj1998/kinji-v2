@@ -28,11 +28,18 @@ extension TransactionsModel {
             month: Month(month)!, months: months.map { Month($0)! },
             categories: [Category(name: "Food", type: "expense")], payments: payments)
     }
-    func start(_ payments: [Payment] = [payment()]) async -> (TransactionsModel, FakeAPI, Session) {
+    final class Clock {
+        var now: Date
+        init(_ text: String) { now = try! Date(text, strategy: .iso8601) }
+    }
+    /// The clock starts long after December, so that December isn't the current month.
+    func start(
+        _ payments: [Payment] = [payment()], clock: Clock = Clock("2027-06-01T00:00:00Z")
+    ) async -> (TransactionsModel, FakeAPI, Session) {
         let api = FakeAPI([])
         api.month = .success(page("2026-12", payments))
         let session = Session(api: api, store: MemoryTokenStore("t"))
-        let model = TransactionsModel(session: session, pause: .zero)
+        let model = TransactionsModel(session: session, pause: .zero, now: { clock.now })
         await model.load()
         return (model, api, session)
     }
@@ -229,6 +236,66 @@ extension TransactionsModel {
         await model.load()
         model.open(Month("2026-10")!, "Food")
         #expect(model.notice == nil)
+    }
+
+    // Left open on 31 December and opened again on 1 January, in Singapore.
+    @Test func theCurrentMonthMovesOn() async {
+        let clock = Clock("2026-12-31T15:59:00Z")
+        let (model, api, _) = await start(clock: clock)
+        await model.filter("Food")
+        clock.now += 120
+        api.month = .success(page("2027-01", [], months: ["2027-01", "2026-12"]))
+        await model.changed(addedIn: nil)
+        #expect(api.sent.last == "month - Food")
+        #expect(model.month == Month("2027-01"))
+    }
+
+    @Test func aMonthChosenOnPurposeStays() async {
+        let clock = Clock("2026-12-31T15:59:00Z")
+        let (model, api, _) = await start(clock: clock)
+        api.month = .success(page("2026-11", []))
+        await model.step(-1)
+        clock.now += 120
+        await model.load()
+        #expect(api.sent.last == "month 2026-11 -")
+        // December is chosen now, not current.
+        api.month = .success(page("2026-12", []))
+        await model.step(1)
+        await model.load()
+        #expect(api.sent.suffix(2) == ["month 2026-12 -", "month 2026-12 -"])
+    }
+
+    @Test func openingDecemberInJanuaryShowsDecember() async {
+        let clock = Clock("2026-12-31T15:59:00Z")
+        let (model, api, _) = await start(clock: clock)
+        clock.now += 120
+        model.open(Month("2026-12")!, "Food")
+        await model.load()
+        #expect(api.sent.last == "month 2026-12 Food")
+    }
+
+    // Back to December before midnight, but that load failed.
+    @Test func theCurrentMonthMovesOnAfterAFailedLoad() async {
+        let clock = Clock("2026-12-31T15:59:00Z")
+        let (model, api, _) = await start(clock: clock)
+        api.month = .success(page("2026-11", []))
+        await model.step(-1)
+        api.month = .failure(.unreachable)
+        await model.step(1)
+        clock.now += 120
+        await model.load()
+        #expect(api.sent.last == "month - -")
+    }
+
+    // The first load on 1 January failed.
+    @Test func tryingAgainInTheNewMonthMovesOn() async {
+        let clock = Clock("2026-12-31T15:59:00Z")
+        let (model, api, _) = await start(clock: clock)
+        clock.now += 120
+        api.month = .failure(.unreachable)
+        await model.load()
+        await model.load()
+        #expect(api.sent.last == "month - -")
     }
 
     // An answer still on its way is for the month before.

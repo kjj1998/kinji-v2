@@ -41,6 +41,8 @@ Log out is in the menu on both tabs.
   that needs review says so.
 - The arrows move one calendar month at a time. They stop at the oldest and newest months that have payments;
   the current month always counts as one of these.
+- If the list was showing the current month, it moves on when a new month starts. A month chosen on purpose
+  stays.
 - The filter button lists the categories. The chosen one stays on screen with a × to remove it, and stays on
   when the month changes.
 - The list loads when the tab first opens, when the app comes back to the front, when pulled down, and after a
